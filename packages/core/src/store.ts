@@ -4,8 +4,15 @@
  * in-memory implementation (`inMemoryStore.ts`) and wire a DynamoDB-backed
  * implementation of the same interface in production. No product indexes live
  * here: a consumer that needs a GSI query adds it in its own layer.
+ *
+ * A backend is written as an `EntityStoreDriver` and wrapped by
+ * `createEntityStore`. The wrapper is the one place the sparse-flag boundary is
+ * applied — encode on every write, decode on every read — so a driver stays
+ * sparse-flag-agnostic and cannot skip the boundary. An `EntityStore` is
+ * branded so it can only be obtained from `createEntityStore`; a hand-rolled
+ * store object does not type-check.
  */
-import { encodeSparseFlags } from './sparseFlags.js';
+import { decodeSparseFlags, encodeSparseFlags } from './sparseFlags.js';
 import type { EntityKey } from './types.js';
 import { VERSION_LATEST_SK, versionSortKey } from './version.js';
 
@@ -86,20 +93,104 @@ export type TransactWriteArgs = {
   updates?: ReadonlyArray<UpdateSpec>;
 };
 
-export type EntityStore = {
+/**
+ * The raw persistence surface a backend implements: pk-sk I/O with the same
+ * transaction semantics DynamoDB enforces (condition checks, conditional-Put
+ * OCC, one action per item). A driver is sparse-flag-agnostic — it moves rows
+ * exactly as given and never calls `encodeSparseFlags` / `decodeSparseFlags`.
+ * `createEntityStore` wraps it and owns that boundary, so every driver gets it
+ * for free and none can skip it. The in-memory driver lives in
+ * `inMemoryStore.ts`; a DynamoDB driver delegates each method to the SDK.
+ */
+export type EntityStoreDriver = {
   get(key: EntityKey): Promise<Record<string, unknown> | null>;
   put(item: Record<string, unknown>): Promise<void>;
   transactWrite(args: TransactWriteArgs): Promise<void>;
   query(args: EntityQuery): Promise<Array<Record<string, unknown>>>;
 };
 
+// Brand carried only by stores built through `createEntityStore`. The symbol is
+// module-private, so no code outside this file can name the key — a hand-rolled
+// object cannot satisfy `EntityStore`, which forces construction through the
+// factory and therefore through the sparse-flag boundary.
+declare const entityStoreBrand: unique symbol;
+
+export type EntityStore = {
+  readonly [entityStoreBrand]: true;
+  get(key: EntityKey): Promise<Record<string, unknown> | null>;
+  put(item: Record<string, unknown>): Promise<void>;
+  transactWrite(args: TransactWriteArgs): Promise<void>;
+  query(args: EntityQuery): Promise<Array<Record<string, unknown>>>;
+};
+
+// Encode every value that flows toward storage: each Put item, and the
+// `set` / `setIfNotExists` maps of each update (an `add` is a raw number).
+// This is the write half of the sparse-flag boundary; the driver then stores
+// what it is given. Optional fields are copied only when present so the strict
+// `exactOptionalPropertyTypes` shape is preserved.
+function encodeTransactWriteArgs(args: TransactWriteArgs): TransactWriteArgs {
+  const out: TransactWriteArgs = {
+    puts: args.puts.map((put) =>
+      put.conditionExpression === undefined
+        ? { item: encodeSparseFlags(put.item) }
+        : { item: encodeSparseFlags(put.item), conditionExpression: put.conditionExpression },
+    ),
+  };
+  if (args.conditionChecks !== undefined) out.conditionChecks = args.conditionChecks;
+  if (args.updates !== undefined) {
+    out.updates = args.updates.map((update) => {
+      const next: UpdateSpec = { key: update.key };
+      if (update.setIfNotExists !== undefined) {
+        next.setIfNotExists = encodeSparseFlags(update.setIfNotExists);
+      }
+      if (update.set !== undefined) next.set = encodeSparseFlags(update.set);
+      if (update.add !== undefined) next.add = update.add;
+      return next;
+    });
+  }
+  return out;
+}
+
+/**
+ * Wrap an `EntityStoreDriver` into an `EntityStore`, applying the sparse-flag
+ * boundary in one place: encode on every write (`put`, and each Put item and
+ * update map inside `transactWrite`), decode on every read (`get`, `query`).
+ * This is the only constructor of an `EntityStore`.
+ */
+export function createEntityStore(driver: EntityStoreDriver): EntityStore {
+  // Built at the driver's (unbranded) shape, then cast on: the brand is a
+  // compile-time phantom with no runtime value, so it is asserted here rather
+  // than assigned. This is the only place that assertion is made.
+  const store: EntityStoreDriver = {
+    async get(key) {
+      const row = await driver.get(key);
+      return row === null ? null : decodeSparseFlags(row);
+    },
+    async put(item) {
+      await driver.put(encodeSparseFlags(item));
+    },
+    async transactWrite(args) {
+      await driver.transactWrite(encodeTransactWriteArgs(args));
+    },
+    async query(args) {
+      const rows = await driver.query(args);
+      return rows.map((row) => decodeSparseFlags(row));
+    },
+  };
+  return store as EntityStore;
+}
+
 /**
  * Translate an `UpdateSpec` into DynamoDB UpdateExpression params. Every
  * attribute is referenced through a generated `#name` placeholder so reserved
- * words (e.g. `type`) are always safe. `setIfNotExists` / `set` pass through
- * `encodeSparseFlags` first — the same boundary a Put takes — so an `is_*` flag
- * set on an aggregate row lands as the encoded number and round-trips through
- * `decodeSparseFlags` on read. `add` values are raw numbers, never flags.
+ * words (e.g. `type`) are always safe. Clauses are emitted `SET` (the
+ * `setIfNotExists` seeds, then the `set` overwrites) then `ADD` (the counter
+ * bumps) — the order the in-memory driver applies too.
+ *
+ * This is a pure translator: it does NOT encode sparse flags. `createEntityStore`
+ * has already encoded the `set` / `setIfNotExists` values by the time a driver
+ * calls this, so encoding here would double-encode. `add` values are raw
+ * numbers, never flags.
  */
 export function buildUpdateExpression(spec: UpdateSpec): {
   UpdateExpression: string;
@@ -121,11 +212,11 @@ export function buildUpdateExpression(spec: UpdateSpec): {
     return { n, v };
   };
 
-  for (const [attr, value] of Object.entries(encodeSparseFlags(spec.setIfNotExists ?? {}))) {
+  for (const [attr, value] of Object.entries(spec.setIfNotExists ?? {})) {
     const { n, v } = ref(attr, value);
     setClauses.push(`${n} = if_not_exists(${n}, ${v})`);
   }
-  for (const [attr, value] of Object.entries(encodeSparseFlags(spec.set ?? {}))) {
+  for (const [attr, value] of Object.entries(spec.set ?? {})) {
     const { n, v } = ref(attr, value);
     setClauses.push(`${n} = ${v}`);
   }

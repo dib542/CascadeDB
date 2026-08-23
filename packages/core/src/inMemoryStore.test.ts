@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { InMemoryEntityStore } from './inMemoryStore.js';
-import { ConditionalPutFailedError, ParentMissingError, versionedPutSpecs } from './store.js';
+import { createInMemoryEntityStore, createInMemoryStoreDriver } from './inMemoryStore.js';
+import {
+  ConditionalPutFailedError,
+  createEntityStore,
+  ParentMissingError,
+  versionedPutSpecs,
+} from './store.js';
 import { VERSION_LATEST_SK, versionSortKey } from './version.js';
 
-describe('InMemoryEntityStore', () => {
+describe('InMemory entity store', () => {
   it('gets, puts, and queries by pk with an sk prefix', async () => {
-    const store = new InMemoryEntityStore();
+    const store = createInMemoryEntityStore();
     await store.put({ pk: 'USER-w', sk: 'NOTE-a', title: 'one' });
     await store.put({ pk: 'USER-w', sk: 'NOTE-b', title: 'two' });
     await store.put({ pk: 'USER-other', sk: 'NOTE-c', title: 'nope' });
@@ -23,15 +28,26 @@ describe('InMemoryEntityStore', () => {
   });
 
   it('does not leak stored state through a returned reference', async () => {
-    const store = new InMemoryEntityStore();
+    const store = createInMemoryEntityStore();
     await store.put({ pk: 'USER-w', sk: 'NOTE-a', data: { title: 'one' } });
     const read = await store.get({ pk: 'USER-w', sk: 'NOTE-a' });
     (read?.data as { title: string }).title = 'mutated';
     expect((await store.get({ pk: 'USER-w', sk: 'NOTE-a' }))?.data).toEqual({ title: 'one' });
   });
 
+  it('applies the sparse-flag boundary: encodes on write, decodes on read', async () => {
+    // Read the driver directly for the stored form and the wrapped store for
+    // the application form — the round trip is exactly the store boundary.
+    const driver = createInMemoryStoreDriver();
+    const store = createEntityStore(driver);
+    await store.put({ pk: 'X', sk: 'Y', is_latest: true, title: 'v' });
+
+    expect((await driver.get({ pk: 'X', sk: 'Y' }))?.is_latest).toBe(1);
+    expect((await store.get({ pk: 'X', sk: 'Y' }))?.is_latest).toBe(true);
+  });
+
   it('writes VERSION-latest plus canonical VERSION-{padded} with OCC +1', async () => {
-    const store = new InMemoryEntityStore();
+    const store = createInMemoryEntityStore();
     const pk = 'USER-writer--NOTE-1';
 
     await store.transactWrite({
@@ -55,7 +71,7 @@ describe('InMemoryEntityStore', () => {
   });
 
   it('cancels the whole transaction when a parent condition check fails', async () => {
-    const store = new InMemoryEntityStore();
+    const store = createInMemoryEntityStore();
     const parent = { pk: 'USER-writer', sk: VERSION_LATEST_SK };
     const childPut = { item: { pk: 'USER-writer--NOTE-1', sk: VERSION_LATEST_SK, data: {} } };
 
@@ -69,8 +85,24 @@ describe('InMemoryEntityStore', () => {
     expect(await store.get(childPut.item)).not.toBeNull();
   });
 
-  it('applies aggregate updates (setIfNotExists, add, set) and keeps sparse flags literal', async () => {
-    const store = new InMemoryEntityStore();
+  it('rejects a transaction that targets one item more than once', async () => {
+    const store = createInMemoryEntityStore();
+    const item = { pk: 'X', sk: 'Y', v: 1 };
+    const key = { pk: 'X', sk: 'Y' };
+
+    await expect(
+      store.transactWrite({ puts: [{ item }, { item: { ...item, v: 2 } }] }),
+    ).rejects.toThrow(/one item/);
+    await expect(
+      store.transactWrite({ puts: [{ item }], updates: [{ key, set: { v: 3 } }] }),
+    ).rejects.toThrow(/one item/);
+    await expect(store.transactWrite({ puts: [{ item }], conditionChecks: [key] })).rejects.toThrow(
+      /one item/,
+    );
+  });
+
+  it('applies aggregate updates (setIfNotExists, set, add) and round-trips flags', async () => {
+    const store = createInMemoryEntityStore();
     const key = { pk: 'USER-w--FOLLOW_SUMMARY', sk: 'SUMMARY' };
 
     await store.transactWrite({
@@ -79,8 +111,8 @@ describe('InMemoryEntityStore', () => {
         {
           key,
           setIfNotExists: { is_type_follow_summary: true, type: 'FOLLOW_SUMMARY' },
-          add: { following_count: 1 },
           set: { date_updated: '2026-01-01T00:00:00.000Z' },
+          add: { following_count: 1 },
         },
       ],
     });

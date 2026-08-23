@@ -8,12 +8,12 @@ Product name: **Cascade**. This repo is the generalized extract of the ClosetFri
 
 ## Principles
 
-- **Thin store.** `EntityStore` is `get`, `put`, `transactWrite`, and primary-key `query`. `transactWrite` takes `{ puts, conditionChecks, updates }`. Product indexes, feeds, and HTTP SDKs do not live here.
+- **Thin store.** `EntityStore` is `get`, `put`, `transactWrite`, and primary-key `query`. `transactWrite` takes `{ puts, conditionChecks, updates }`. A backend is written as an `EntityStoreDriver` and wrapped by `createEntityStore`, which owns the sparse-flag boundary; an `EntityStore` is branded so it can only come from that factory, so a driver cannot skip the boundary. Product indexes, feeds, and HTTP SDKs do not live here.
 - **Generic `EntityType`.** `@cascade/core` takes a string type parameter for the entity type. It defines no product union.
 - **Writer-owned cascading partition keys.** Segments are `LABEL-value`, joined by `--` — for example `USER-{user_id}--BRIEF-{brief_id}`. A key is writer-owned when its root segment is the writer `user_id`, or its tail is a server-minted UUIDv7 the writer owns. This is a security convention: a hostile writer can only concentrate writes on partitions they own (self-DoS), never on another writer's keyspace. Flipping a key to root at another user with a non-minted tail breaks it.
 - **Server-minted identity.** On a first write the server discards any client id and mints a UUIDv7. Idempotency keys are UUIDv4.
 - **Versioned OCC.** Each write stores a canonical `VERSION-{padded}` snapshot and a `VERSION-latest` companion, and expects `current + 1`. The canonical Put is guarded by `attribute_not_exists(pk)`, so a second writer racing the same version is rejected.
-- **Sparse flags.** Any top-level `is_*` attribute is `true` or absent. The store boundary encodes `true` to the DynamoDB number `1` and decodes it back; `false` is never stored.
+- **Sparse flags.** Any top-level `is_*` attribute is `true` or absent. `createEntityStore` encodes `true` to the DynamoDB number `1` on every write and decodes it back on every read; `false` is never stored.
 
 ## Package
 
@@ -21,9 +21,9 @@ Product name: **Cascade**. This repo is the generalized extract of the ClosetFri
 
 ```ts
 import { datableFirstWrite } from '@cascade/core/baseFields.js';
-import { InMemoryEntityStore } from '@cascade/core/inMemoryStore.js';
+import { createInMemoryEntityStore } from '@cascade/core/inMemoryStore.js';
 import { cascadingPartitionKey, labeledSegment } from '@cascade/core/partitionKey.js';
-import { versionedPutSpecs } from '@cascade/core/store.js';
+import { createEntityStore, versionedPutSpecs } from '@cascade/core/store.js';
 import { uuidv7 } from '@cascade/core/uuid.js';
 ```
 
