@@ -1,201 +1,126 @@
-import { ConditionalPutFailedError, ParentMissingError } from './store.js';
-import type { EntityStore } from './store.js';
-import type {
-  Condition,
-  EntityKey,
-  QueryInput,
-  QueryOutput,
-  StoredItem,
-  TransactWriteOp,
-} from './types.js';
+/**
+ * In-memory `EntityStore` for unit tests. It mirrors the production semantics a
+ * DynamoDB-backed store must honour — condition checks, conditional-Put OCC,
+ * and the same declarative `UpdateSpec` application — over a plain `Map`.
+ *
+ * It deliberately does NOT translate sparse flags (`encodeSparseFlags` /
+ * `decodeSparseFlags`): tests assert against `is_*: true` directly, so the mock
+ * keeps values exactly as written. Rows are cloned in and out so a caller
+ * cannot mutate stored state through a returned reference — the one behaviour a
+ * `Map` would otherwise leak that a real store never does.
+ */
+import {
+  ConditionalPutFailedError,
+  ParentMissingError,
+  type EntityQuery,
+  type EntityStore,
+  type TransactWriteArgs,
+} from './store.js';
+import type { EntityKey } from './types.js';
 
-function itemKey(key: EntityKey): string {
-  return `${key.pk}\0${key.sk}`;
+function keyOf(item: Record<string, unknown>): string {
+  return `${String(item.pk)}\u0000${String(item.sk)}`;
 }
 
-function cloneItem(item: StoredItem): StoredItem {
+function clone(item: Record<string, unknown>): Record<string, unknown> {
   return structuredClone(item);
 }
 
-function hasAttribute(item: StoredItem | undefined, attribute: string): boolean {
-  return item !== undefined && Object.prototype.hasOwnProperty.call(item, attribute);
-}
-
-function resolveName(token: string, names: Record<string, string> | undefined): string {
-  if (!token.startsWith('#')) {
-    return token;
-  }
-  const resolved = names?.[token];
-  if (resolved === undefined) {
-    throw new Error(`missing expression attribute name ${token}`);
-  }
-  return resolved;
-}
-
-function resolveValue(token: string, values: Record<string, unknown> | undefined): unknown {
-  if (!token.startsWith(':')) {
-    throw new Error(`expected value placeholder, got ${token}`);
-  }
-  if (values === undefined || !Object.prototype.hasOwnProperty.call(values, token)) {
-    throw new Error(`missing expression attribute value ${token}`);
-  }
-  return values[token];
-}
-
-function evaluateClause(
-  item: StoredItem | undefined,
-  clause: string,
-  condition: Condition,
-): boolean {
-  const exists = /^attribute_exists\(([^)]+)\)$/.exec(clause);
-  if (exists) {
-    return hasAttribute(item, resolveName(exists[1]!.trim(), condition.expressionAttributeNames));
-  }
-
-  const notExists = /^attribute_not_exists\(([^)]+)\)$/.exec(clause);
-  if (notExists) {
-    return !hasAttribute(
-      item,
-      resolveName(notExists[1]!.trim(), condition.expressionAttributeNames),
-    );
-  }
-
-  const equals = /^(\S+)\s*=\s*(\S+)$/.exec(clause);
-  if (equals) {
-    if (item === undefined) {
-      return false;
-    }
-    const attribute = resolveName(equals[1]!, condition.expressionAttributeNames);
-    const expected = resolveValue(equals[2]!, condition.expressionAttributeValues);
-    return item[attribute] === expected;
-  }
-
-  throw new Error(`unsupported condition expression: ${clause}`);
-}
-
-export function evaluateCondition(item: StoredItem | undefined, condition: Condition): boolean {
-  const clauses = condition.conditionExpression.split(/\s+AND\s+/i).map((part) => part.trim());
-  return clauses.every((clause) => evaluateClause(item, clause, condition));
-}
+// The only Put conditions the store issues today are optimistic-concurrency
+// existence guards. Both forms are equivalent for our single-item Puts (pk and
+// sk are always set together), so one composite-key existence check covers both.
+const NOT_EXISTS_CONDITIONS = new Set([
+  'attribute_not_exists(pk)',
+  'attribute_not_exists(pk) AND attribute_not_exists(sk)',
+]);
 
 export class InMemoryEntityStore implements EntityStore {
-  private readonly items = new Map<string, StoredItem>();
+  private readonly rows = new Map<string, Record<string, unknown>>();
 
-  async get(key: EntityKey): Promise<StoredItem | undefined> {
-    const item = this.items.get(itemKey(key));
-    return item === undefined ? undefined : cloneItem(item);
+  constructor(seed: ReadonlyArray<Record<string, unknown>> = []) {
+    for (const item of seed) this.rows.set(keyOf(item), clone(item));
   }
 
-  async put(item: StoredItem, condition?: Condition): Promise<void> {
-    const key = { pk: item.pk, sk: item.sk };
-    const existing = this.items.get(itemKey(key));
-    if (condition !== undefined && !evaluateCondition(existing, condition)) {
-      throw new ConditionalPutFailedError(key);
-    }
-    this.items.set(itemKey(key), cloneItem(item));
+  async get(key: EntityKey): Promise<Record<string, unknown> | null> {
+    const item = this.rows.get(keyOf(key));
+    return item === undefined ? null : clone(item);
   }
 
-  async transactWrite(ops: readonly TransactWriteOp[]): Promise<void> {
-    const snapshots: Array<{ key: string; item: StoredItem | undefined }> = [];
+  async put(item: Record<string, unknown>): Promise<void> {
+    this.rows.set(keyOf(item), clone(item));
+  }
 
-    for (const op of ops) {
-      if (op.type === 'conditionCheck') {
-        const existing = this.items.get(itemKey(op.key));
-        if (!evaluateCondition(existing, op)) {
-          throw new ParentMissingError(op.key);
-        }
-        continue;
-      }
+  async transactWrite({
+    puts,
+    conditionChecks = [],
+    updates = [],
+  }: TransactWriteArgs): Promise<void> {
+    if (puts.length === 0 && conditionChecks.length === 0 && updates.length === 0) return;
 
-      const key = op.type === 'put' ? { pk: op.item.pk, sk: op.item.sk } : op.key;
-      const existing = this.items.get(itemKey(key));
-      if (op.conditionExpression !== undefined) {
-        const ok = evaluateCondition(existing, {
-          conditionExpression: op.conditionExpression,
-          expressionAttributeNames: op.expressionAttributeNames,
-          expressionAttributeValues: op.expressionAttributeValues,
-        });
-        if (!ok) {
-          throw new ConditionalPutFailedError(key);
-        }
+    // Evaluate every condition before any write, matching DynamoDB's
+    // all-or-nothing semantics: the transaction cancels without a partial apply.
+    const missing: EntityKey[] = [];
+    for (const key of conditionChecks) {
+      if (!this.rows.has(keyOf(key))) missing.push(key);
+    }
+    if (missing.length > 0) throw new ParentMissingError(missing);
+
+    for (const { item, conditionExpression } of puts) {
+      if (conditionExpression === undefined) continue;
+      if (!NOT_EXISTS_CONDITIONS.has(conditionExpression)) {
+        throw new Error(
+          `InMemoryEntityStore: unsupported ConditionExpression "${conditionExpression}"`,
+        );
       }
-      snapshots.push({
-        key: itemKey(key),
-        item: existing === undefined ? undefined : cloneItem(existing),
-      });
+      if (this.rows.has(keyOf(item))) {
+        throw new ConditionalPutFailedError(
+          `Conditional Put failed for pk=${String(item.pk)}, sk=${String(item.sk)}`,
+        );
+      }
     }
 
-    try {
-      for (const op of ops) {
-        if (op.type === 'conditionCheck') {
-          continue;
-        }
-        if (op.type === 'put') {
-          this.items.set(itemKey({ pk: op.item.pk, sk: op.item.sk }), cloneItem(op.item));
-          continue;
-        }
-        this.items.delete(itemKey(op.key));
+    for (const { item } of puts) this.rows.set(keyOf(item), clone(item));
+
+    // Apply aggregate updates with the same declarative order a real store
+    // uses: seed identity attributes once, bump counters (creating the row and
+    // attribute at 0 first), then overwrite plain sets.
+    for (const spec of updates) {
+      const mapKey = keyOf(spec.key);
+      const row = this.rows.get(mapKey) ?? { ...spec.key };
+      for (const [attr, value] of Object.entries(spec.setIfNotExists ?? {})) {
+        if (row[attr] === undefined) row[attr] = value;
       }
-    } catch (error) {
-      for (const snapshot of snapshots) {
-        if (snapshot.item === undefined) {
-          this.items.delete(snapshot.key);
-        } else {
-          this.items.set(snapshot.key, snapshot.item);
-        }
+      for (const [attr, value] of Object.entries(spec.add ?? {})) {
+        row[attr] = (typeof row[attr] === 'number' ? (row[attr] as number) : 0) + value;
       }
-      throw error;
+      for (const [attr, value] of Object.entries(spec.set ?? {})) {
+        row[attr] = value;
+      }
+      this.rows.set(mapKey, row);
     }
   }
 
-  async query(input: QueryInput): Promise<QueryOutput> {
-    const matching: StoredItem[] = [];
-    for (const item of this.items.values()) {
-      if (item.pk !== input.pk) {
-        continue;
-      }
-      if (input.skBeginsWith !== undefined && !item.sk.startsWith(input.skBeginsWith)) {
-        continue;
-      }
-      if (input.skBetween !== undefined) {
-        const [from, to] = input.skBetween;
-        if (item.sk < from || item.sk > to) {
-          continue;
-        }
-      }
-      matching.push(cloneItem(item));
+  async query({
+    pk,
+    skBeginsWith,
+    scanIndexForward,
+    limit,
+  }: EntityQuery): Promise<Array<Record<string, unknown>>> {
+    const matches: Array<Record<string, unknown>> = [];
+    for (const item of this.rows.values()) {
+      if (item.pk !== pk) continue;
+      if (skBeginsWith !== undefined && !String(item.sk).startsWith(skBeginsWith)) continue;
+      matches.push(clone(item));
     }
-
-    matching.sort((left, right) => {
-      if (left.sk < right.sk) {
-        return -1;
-      }
-      if (left.sk > right.sk) {
-        return 1;
-      }
-      return 0;
-    });
-
-    if (input.scanIndexForward === false) {
-      matching.reverse();
-    }
-
-    let start = 0;
-    if (input.exclusiveStartKey !== undefined) {
-      const startKey = itemKey(input.exclusiveStartKey);
-      const index = matching.findIndex((item) => itemKey(item) === startKey);
-      start = index === -1 ? matching.length : index + 1;
-    }
-
-    const limited =
-      input.limit === undefined
-        ? matching.slice(start)
-        : matching.slice(start, start + input.limit);
-    const last = limited.at(-1);
-    const result: QueryOutput = { items: limited };
-    if (last !== undefined && start + limited.length < matching.length) {
-      result.lastEvaluatedKey = { pk: last.pk, sk: last.sk };
-    }
-    return result;
+    matches.sort((a, b) => String(a.sk).localeCompare(String(b.sk)));
+    if (scanIndexForward === false) matches.reverse();
+    return typeof limit === 'number' ? matches.slice(0, limit) : matches;
   }
+}
+
+/** Convenience factory mirroring the seed-array constructor. */
+export function createInMemoryEntityStore(
+  seed: ReadonlyArray<Record<string, unknown>> = [],
+): InMemoryEntityStore {
+  return new InMemoryEntityStore(seed);
 }

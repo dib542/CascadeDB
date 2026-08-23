@@ -1,18 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { sparseFlag, sparseFlagFromDynamoN, sparseFlagToDynamoN } from './sparseFlags.js';
+import { decodeSparseFlags, encodeSparseFlags, SPARSE_FLAG_TRUE_NUMBER } from './sparseFlags.js';
 
-describe('sparseFlag', () => {
-  it('stores true and drops every other value', () => {
-    expect(sparseFlag(true)).toBe(true);
-    expect(sparseFlag(false)).toBeUndefined();
-    expect(sparseFlag(undefined)).toBeUndefined();
+describe('sparse-flag boundary', () => {
+  it('encodes every is_* flag to the stored number and leaves others alone', () => {
+    const encoded = encodeSparseFlags({
+      pk: 'USER-w',
+      type: 'USER',
+      is_latest: true,
+      is_type_user: true,
+    });
+    expect(encoded).toEqual({
+      pk: 'USER-w',
+      type: 'USER',
+      is_latest: SPARSE_FLAG_TRUE_NUMBER,
+      is_type_user: SPARSE_FLAG_TRUE_NUMBER,
+    });
   });
 
-  it('maps to Dynamo N:1 or absent', () => {
-    expect(sparseFlagToDynamoN(true)).toBe(1);
-    expect(sparseFlagToDynamoN(undefined)).toBeUndefined();
-    expect(sparseFlagFromDynamoN(1)).toBe(true);
-    expect(sparseFlagFromDynamoN(undefined)).toBeUndefined();
-    expect(sparseFlagFromDynamoN(0)).toBeUndefined();
+  it('drops absent flags and round-trips through decode', () => {
+    const item = { pk: 'USER-w', is_latest: true, is_deleted: undefined };
+    const encoded = encodeSparseFlags(item);
+    expect('is_deleted' in encoded ? encoded.is_deleted : undefined).toBeUndefined();
+    expect(decodeSparseFlags(encoded)).toEqual({ pk: 'USER-w', is_latest: true });
+  });
+
+  it('rejects a non-true is_* value on encode and a non-1 value on decode', () => {
+    expect(() => encodeSparseFlags({ is_latest: false })).toThrow(/true\|undefined/);
+    expect(() => decodeSparseFlags({ is_latest: 2 })).toThrow(/1\|undefined/);
   });
 });

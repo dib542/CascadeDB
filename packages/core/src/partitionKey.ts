@@ -1,59 +1,103 @@
-import { isUuidV7 } from './uuid.js';
-
-export const PK_SEPARATOR = '#';
-
-export function cascadingPartitionKey(segments: readonly string[]): string {
-  if (segments.length === 0) {
-    throw new Error('partition key requires at least one segment');
-  }
-  for (const segment of segments) {
-    if (segment.length === 0 || segment.includes(PK_SEPARATOR)) {
-      throw new Error('partition key segments must be non-empty and must not contain #');
-    }
-  }
-  return segments.join(PK_SEPARATOR);
-}
-
-export function partitionKeyTail(pk: string): string {
-  const index = pk.lastIndexOf(PK_SEPARATOR);
-  return index === -1 ? pk : pk.slice(index + 1);
-}
+import { isUuidv7 } from './uuid.js';
 
 /**
  * Writer-owned cascading partition keys.
  *
- * The last segment must be the writer's `user_id` or a server-minted UUIDv7
- * that writer already owns. This is a security convention, not a Dynamo grant:
- * a hostile writer can only concentrate writes on partitions they already own
- * (self-DoS). They cannot target another writer's keyspace.
+ * A partition key is a `--`-joined chain of labeled segments —
+ * `USER-{user_id}`, `USER-{user_id}--BRIEF-{brief_id}`,
+ * `USER-{user_id}--FOLLOWING`. The `--` separator (not `#`) matches the literal
+ * keys ClosetFriend already writes, so a ClosetFriend adapter reuses this
+ * builder without re-deriving its key strings.
+ *
+ * ── The security property (do not weaken) ────────────────────────────────
+ * The partition direction is a security property, not a query-shape
+ * preference. The hot-partition denial-of-service criterion is "many distinct
+ * writers concentrate writes into one partition", not "the key contains
+ * another user's id". A key is safe when EITHER:
+ *
+ *   (a) it ends in a server-minted UUIDv7 unique to the entity instance, so
+ *       every write gets its own partition — a bot writing a million rows
+ *       makes a million partitions, not a million writes to one; OR
+ *   (b) it is rooted at the writer's own `user_id`, so concentrated writes
+ *       pile onto the writer's own partition. Self-DoS only.
+ *
+ * A key that is neither — rooted at a victim's id with a non-minted tail, such
+ * as the flipped `USER-{victim}--FOLLOWER` direction — lets an attacker
+ * concentrate writes into a partition they do not own. `assertWriterOwned-
+ * PartitionKey` rejects exactly that case.
  */
-export function assertWriterOwnedPartitionKey(
-  pk: string,
-  writerUserId: string,
-  ownedMintedIds: ReadonlySet<string>,
-): void {
-  const tail = partitionKeyTail(pk);
-  if (tail === writerUserId) {
-    return;
+export const PK_SEGMENT_SEPARATOR = '--';
+
+const SEGMENT_LABEL_SEPARATOR = '-';
+
+function assertSegment(segment: string): void {
+  if (segment.length === 0 || segment.includes(PK_SEGMENT_SEPARATOR)) {
+    throw new Error(
+      `partition key segment must be non-empty and must not contain "--": ${segment}`,
+    );
   }
-  if (ownedMintedIds.has(tail) && isUuidV7(tail)) {
-    return;
+}
+
+/** One labeled segment, e.g. `labeledSegment('USER', id)` → `USER-<id>`. */
+export function labeledSegment(label: string, value: string): string {
+  if (label.length === 0 || label.includes(SEGMENT_LABEL_SEPARATOR)) {
+    throw new Error(`segment label must be non-empty and must not contain "-": ${label}`);
   }
+  const segment = `${label}${SEGMENT_LABEL_SEPARATOR}${value}`;
+  assertSegment(segment);
+  return segment;
+}
+
+/** Join labeled segments into a cascading partition key with `--`. */
+export function cascadingPartitionKey(segments: readonly string[]): string {
+  if (segments.length === 0) {
+    throw new Error('partition key requires at least one segment');
+  }
+  for (const segment of segments) assertSegment(segment);
+  return segments.join(PK_SEGMENT_SEPARATOR);
+}
+
+function segments(pk: string): string[] {
+  return pk.split(PK_SEGMENT_SEPARATOR);
+}
+
+/** The value carried by a segment: the part after the first `-`, else the whole. */
+function segmentValue(segment: string): string {
+  const index = segment.indexOf(SEGMENT_LABEL_SEPARATOR);
+  return index === -1 ? segment : segment.slice(index + 1);
+}
+
+/** The first segment of a cascading key (the partition root). */
+export function partitionKeyRoot(pk: string): string {
+  return segments(pk)[0] ?? pk;
+}
+
+/** The last segment of a cascading key. */
+export function partitionKeyTail(pk: string): string {
+  const parts = segments(pk);
+  return parts[parts.length - 1] ?? pk;
+}
+
+/**
+ * Enforce the writer-owned property above. Accepts when the root segment's
+ * value is the writer's `user_id` (case b), or the tail segment's value is a
+ * server-minted UUIDv7 the writer owns (case a). `ownedMintedIds` is the set of
+ * ids the server minted for this writer during the request. Throws otherwise.
+ */
+export function assertWriterOwnedPartitionKey(args: {
+  pk: string;
+  writerUserId: string;
+  ownedMintedIds: ReadonlySet<string>;
+}): void {
+  const { pk, writerUserId, ownedMintedIds } = args;
+  const rootValue = segmentValue(partitionKeyRoot(pk));
+  if (rootValue === writerUserId) return;
+
+  const tailValue = segmentValue(partitionKeyTail(pk));
+  if (isUuidv7(tailValue) && ownedMintedIds.has(tailValue)) return;
+
   throw new Error(
-    `partition key tail must be writer user_id or a writer-owned minted UUIDv7: ${pk}`,
+    `partition key is not writer-owned: ${pk} (root must be the writer user_id, ` +
+      `or the tail must be a server-minted UUIDv7 the writer owns)`,
   );
-}
-
-export function userOwnedPartitionKey(userId: string, ...head: readonly string[]): string {
-  return cascadingPartitionKey([...head, userId]);
-}
-
-export function mintedOwnedPartitionKey(
-  mintedEntityId: string,
-  ...head: readonly string[]
-): string {
-  if (!isUuidV7(mintedEntityId)) {
-    throw new Error('minted partition key tail must be a UUIDv7');
-  }
-  return cascadingPartitionKey([...head, mintedEntityId]);
 }

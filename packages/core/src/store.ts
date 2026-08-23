@@ -1,151 +1,174 @@
-import type {
-  Condition,
-  EntityKey,
-  QueryInput,
-  QueryOutput,
-  StoredItem,
-  TransactConditionCheck,
-  TransactWriteOp,
-} from './types.js';
-import { nextVersion, versionedKeys } from './version.js';
+/**
+ * The thin store surface. Four operations — `get`, `put`, `transactWrite`,
+ * pk-sk `query` — hide the underlying table so consumers unit-test against the
+ * in-memory implementation (`inMemoryStore.ts`) and wire a DynamoDB-backed
+ * implementation of the same interface in production. No product indexes live
+ * here: a consumer that needs a GSI query adds it in its own layer.
+ */
+import { encodeSparseFlags } from './sparseFlags.js';
+import type { EntityKey } from './types.js';
+import { VERSION_LATEST_SK, versionSortKey } from './version.js';
+
+export type EntityQuery = {
+  pk: string;
+  skBeginsWith?: string;
+  // Default true (ascending sk). Set false for newest-first listings, which
+  // return the `VERSION-latest` companion before the newest canonical.
+  scanIndexForward?: boolean;
+  limit?: number;
+};
+
+/**
+ * Thrown by `transactWrite` when one or more parent condition checks fail — a
+ * row the transaction was supposed to attest exists does not. `missing` lists
+ * the failing keys in the order they were passed, so a consumer can map a
+ * failure back to the parent it named (e.g. return 422 with the missing refs).
+ */
+export class ParentMissingError extends Error {
+  readonly missing: ReadonlyArray<EntityKey>;
+
+  constructor(missing: ReadonlyArray<EntityKey>) {
+    super(`ParentMissing: ${missing.map((k) => `${k.pk}/${k.sk}`).join(', ')}`);
+    this.name = 'ParentMissingError';
+    this.missing = missing;
+  }
+}
+
+/**
+ * Thrown by `transactWrite` (or `put`) when a Put's ConditionExpression fails —
+ * the optimistic-concurrency race where another writer already claimed the
+ * canonical version this write was trying to write. Distinct from
+ * `ParentMissingError` so a consumer can map it to a 409 (stale version)
+ * instead of a 422 (parent missing).
+ */
+export class ConditionalPutFailedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConditionalPutFailedError';
+  }
+}
+
+/**
+ * A Put with an optional ConditionExpression. When set, the write is rejected
+ * if the condition is false at write time — the canonical use is
+ * `attribute_not_exists(pk)` for optimistic concurrency on a versioned
+ * canonical row.
+ */
+export type PutSpec = {
+  item: Record<string, unknown>;
+  conditionExpression?: string;
+};
+
+/**
+ * A declarative atomic update on one row, translated by a concrete store into a
+ * DynamoDB UpdateExpression (and applied directly by the in-memory store). Used
+ * for aggregate rows a plain Put cannot express:
+ *   - add:            ADD each number (a negative subtracts).
+ *   - setIfNotExists: SET attr = if_not_exists(attr, value) — first-write seed.
+ *   - set:            SET attr = value — overwrite every time (e.g. date_updated).
+ * An update with no condition always applies (an ADD on a missing item creates
+ * it), so an update never cancels the transaction on its own.
+ */
+export type UpdateSpec = {
+  key: EntityKey;
+  add?: Record<string, number>;
+  setIfNotExists?: Record<string, unknown>;
+  set?: Record<string, unknown>;
+};
+
+export type TransactWriteArgs = {
+  puts: ReadonlyArray<PutSpec>;
+  // Each entry asserts an item exists at that key. If any fails, the whole
+  // transaction is cancelled and a ParentMissingError names the failing keys.
+  conditionChecks?: ReadonlyArray<EntityKey>;
+  // Atomic aggregate updates that ride the same all-or-nothing transaction as
+  // the puts, so a counter can never drift from the row that moved it.
+  updates?: ReadonlyArray<UpdateSpec>;
+};
 
 export type EntityStore = {
-  get(key: EntityKey): Promise<StoredItem | undefined>;
-  put(item: StoredItem, condition?: Condition): Promise<void>;
-  transactWrite(ops: readonly TransactWriteOp[]): Promise<void>;
-  query(input: QueryInput): Promise<QueryOutput>;
+  get(key: EntityKey): Promise<Record<string, unknown> | null>;
+  put(item: Record<string, unknown>): Promise<void>;
+  transactWrite(args: TransactWriteArgs): Promise<void>;
+  query(args: EntityQuery): Promise<Array<Record<string, unknown>>>;
 };
 
-export class ParentMissingError extends Error {
-  override readonly name = 'ParentMissingError';
-  readonly key: EntityKey;
-
-  constructor(key: EntityKey) {
-    super(`Parent missing: ${key.pk} ${key.sk}`);
-    this.key = key;
-  }
-}
-
-export class ConditionalPutFailedError extends Error {
-  override readonly name = 'ConditionalPutFailedError';
-  readonly key: EntityKey;
-
-  constructor(key: EntityKey) {
-    super(`Conditional put failed: ${key.pk} ${key.sk}`);
-    this.key = key;
-  }
-}
-
-export type UpdateExpressionParts = {
+/**
+ * Translate an `UpdateSpec` into DynamoDB UpdateExpression params. Every
+ * attribute is referenced through a generated `#name` placeholder so reserved
+ * words (e.g. `type`) are always safe. `setIfNotExists` / `set` pass through
+ * `encodeSparseFlags` first — the same boundary a Put takes — so an `is_*` flag
+ * set on an aggregate row lands as the encoded number and round-trips through
+ * `decodeSparseFlags` on read. `add` values are raw numbers, never flags.
+ */
+export function buildUpdateExpression(spec: UpdateSpec): {
   UpdateExpression: string;
   ExpressionAttributeNames: Record<string, string>;
-  ExpressionAttributeValues?: Record<string, unknown>;
-};
-
-/**
- * Builds a Dynamo UpdateItem expression. `undefined` values become REMOVE
- * (sparse attributes disappear). All names are placeholder-aliased.
- */
-export function buildUpdateExpression(attributes: Record<string, unknown>): UpdateExpressionParts {
-  const entries = Object.entries(attributes);
-  if (entries.length === 0) {
-    throw new Error('buildUpdateExpression requires at least one attribute');
-  }
-
-  const setParts: string[] = [];
-  const removeParts: string[] = [];
+  ExpressionAttributeValues: Record<string, unknown>;
+} {
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {};
+  const setClauses: string[] = [];
+  const addClauses: string[] = [];
+  let i = 0;
 
-  for (const [key, value] of entries) {
-    const nameToken = `#${key}`;
-    names[nameToken] = key;
-    if (value === undefined) {
-      removeParts.push(nameToken);
-      continue;
-    }
-    const valueToken = `:${key}`;
-    values[valueToken] = value;
-    setParts.push(`${nameToken} = ${valueToken}`);
+  const ref = (attr: string, value: unknown): { n: string; v: string } => {
+    const n = `#a${i}`;
+    const v = `:a${i}`;
+    names[n] = attr;
+    values[v] = value;
+    i += 1;
+    return { n, v };
+  };
+
+  for (const [attr, value] of Object.entries(encodeSparseFlags(spec.setIfNotExists ?? {}))) {
+    const { n, v } = ref(attr, value);
+    setClauses.push(`${n} = if_not_exists(${n}, ${v})`);
+  }
+  for (const [attr, value] of Object.entries(encodeSparseFlags(spec.set ?? {}))) {
+    const { n, v } = ref(attr, value);
+    setClauses.push(`${n} = ${v}`);
+  }
+  for (const [attr, value] of Object.entries(spec.add ?? {})) {
+    const { n, v } = ref(attr, value);
+    addClauses.push(`${n} ${v}`);
   }
 
-  const clauses: string[] = [];
-  if (setParts.length > 0) {
-    clauses.push(`SET ${setParts.join(', ')}`);
-  }
-  if (removeParts.length > 0) {
-    clauses.push(`REMOVE ${removeParts.join(', ')}`);
-  }
+  const parts: string[] = [];
+  if (setClauses.length > 0) parts.push(`SET ${setClauses.join(', ')}`);
+  if (addClauses.length > 0) parts.push(`ADD ${addClauses.join(', ')}`);
 
-  const parts: UpdateExpressionParts = {
-    UpdateExpression: clauses.join(' '),
+  return {
+    UpdateExpression: parts.join(' '),
     ExpressionAttributeNames: names,
-  };
-  if (Object.keys(values).length > 0) {
-    parts.ExpressionAttributeValues = values;
-  }
-  return parts;
-}
-
-export function occVersionCondition(expectedVersion: number): Condition {
-  return {
-    conditionExpression: '#version = :expectedVersion',
-    expressionAttributeNames: { '#version': 'version' },
-    expressionAttributeValues: { ':expectedVersion': expectedVersion },
-  };
-}
-
-export function parentExistsCheck(key: EntityKey): TransactConditionCheck {
-  return {
-    type: 'conditionCheck',
-    key,
-    conditionExpression: 'attribute_exists(pk)',
+    ExpressionAttributeValues: values,
   };
 }
 
 /**
- * Companion `VERSION-latest` plus canonical `VERSION-{padded}`.
- * Create: `expectedCurrentVersion` is 0. Update: OCC on latest, then +1.
+ * The two Puts a versioned write performs, sharing one partition:
+ *   - canonical `VERSION-{padded}`, guarded by `attribute_not_exists(pk)` so a
+ *     second writer racing the same version is rejected (→ ConditionalPutFailed
+ *     → 409). Canonical rows are immutable once written.
+ *   - `VERSION-latest`, written unconditionally with `is_latest`. Transaction
+ *     atomicity means it only lands if the canonical Put's condition holds, so
+ *     the companion never advances without its canonical snapshot.
+ *
+ * `row` is the fully built row minus its key; the version keys are spliced on
+ * here so a caller states the version once.
  */
-export function versionedWriteItems(
+export function versionedPutSpecs(
   pk: string,
-  entity: Record<string, unknown> & { version: number },
-  expectedCurrentVersion: number,
-): readonly TransactWriteOp[] {
-  const writtenVersion = nextVersion(expectedCurrentVersion);
-  if (entity.version !== writtenVersion) {
-    throw new Error(
-      `entity.version must be ${String(writtenVersion)} (expectedCurrentVersion + 1)`,
-    );
-  }
-
-  const keys = versionedKeys(pk, writtenVersion);
-  const canonical: TransactWriteOp = {
-    type: 'put',
-    item: { ...entity, ...keys.canonical },
-    conditionExpression: 'attribute_not_exists(pk)',
-  };
-
-  if (expectedCurrentVersion === 0) {
-    return [
-      canonical,
-      {
-        type: 'put',
-        item: { ...entity, ...keys.latest },
-        conditionExpression: 'attribute_not_exists(pk)',
-      },
-    ];
-  }
-
-  const occ = occVersionCondition(expectedCurrentVersion);
+  row: Record<string, unknown>,
+  version: number,
+): [PutSpec, PutSpec] {
   return [
-    canonical,
     {
-      type: 'put',
-      item: { ...entity, ...keys.latest },
-      conditionExpression: occ.conditionExpression,
-      expressionAttributeNames: occ.expressionAttributeNames,
-      expressionAttributeValues: occ.expressionAttributeValues,
+      item: { ...row, pk, sk: versionSortKey(version) },
+      conditionExpression: 'attribute_not_exists(pk)',
+    },
+    {
+      item: { ...row, pk, sk: VERSION_LATEST_SK, is_latest: true },
     },
   ];
 }

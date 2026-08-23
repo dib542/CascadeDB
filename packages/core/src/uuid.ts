@@ -1,37 +1,36 @@
-import { randomUUID } from 'node:crypto';
-import { v7 as uuidv7 } from 'uuid';
+import { v4, v7 } from 'uuid';
+import type { UUIDv4, UUIDv7 } from './primitives.js';
 
-const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-/** Server-minted entity identity. Time-sortable UUIDv7. */
-export function mintEntityId(): string {
-  return uuidv7();
+/**
+ * Server-minted entity identity: a time-sortable UUIDv7. Identity is always
+ * server-minted, so this is the only place a new entity id comes from.
+ */
+export function uuidv7(): UUIDv7 {
+  return v7() as UUIDv7;
 }
 
-/** Idempotency keys are UUIDv4 (client- or server-generated). */
-export function mintIdempotencyKey(): string {
-  return randomUUID();
+/** Idempotency keys are UUIDv4 — a random replay token, not a sortable id. */
+export function uuidv4(): UUIDv4 {
+  return v4() as UUIDv4;
 }
 
-export function isUuidV7(value: string): boolean {
-  return UUID_V7.test(value);
+const UUIDV7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUIDV4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isUuidv7(value: unknown): value is UUIDv7 {
+  return typeof value === 'string' && UUIDV7_REGEX.test(value);
 }
 
-export function isUuidV4(value: string): boolean {
-  return UUID_V4.test(value);
+export function isUuidv4(value: unknown): value is UUIDv4 {
+  return typeof value === 'string' && UUIDV4_REGEX.test(value);
 }
 
 /**
- * First-write identity. Any client-supplied id is discarded; the server mints
- * a UUIDv7. Updates keep the id already stored on the entity.
+ * First-write identity. The client cannot choose an entity's id: whatever it
+ * sent is discarded and the server mints a fresh UUIDv7. Keeping the discarded
+ * argument in the signature documents the contract at every call site — the
+ * caller passes the client value and gets a server value back.
  */
-export function mintCreateId(_clientId?: string): string {
-  return mintEntityId();
-}
-
-export function assertIdempotencyKey(value: string): void {
-  if (!isUuidV4(value)) {
-    throw new Error('idempotency_key must be UUIDv4');
-  }
+export function mintFirstWriteId(_clientId?: string): UUIDv7 {
+  return uuidv7();
 }

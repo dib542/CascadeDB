@@ -1,59 +1,64 @@
-import { nowIso } from './primitives.js';
-import type { SparseFlag } from './sparseFlags.js';
-import { assertIdempotencyKey, mintCreateId } from './uuid.js';
-
-export const BASE_FIELD = {
-  id: 'id',
-  type: 'type',
-  version: 'version',
-  created_at: 'created_at',
-  updated_at: 'updated_at',
-  user_id: 'user_id',
-  deleted: 'deleted',
-  idempotency_key: 'idempotency_key',
-} as const;
-
-export type BaseField = (typeof BASE_FIELD)[keyof typeof BASE_FIELD];
+import type { DateString, UUIDv4 } from './primitives.js';
 
 /**
- * Shared persisted fields. `EntityType` is a consumer-owned string union.
- * This package does not define product entity types.
+ * Base payload contracts — the fields every entity `data` carries, independent
+ * of the product shape wrapped around them. A consumer's payload type extends
+ * one of these; the store reads `type_version` / `idempotency_id` / dates off
+ * the row, and these contracts keep the payload and the row in agreement.
+ *
+ * `type` is deliberately absent: it is a top-level row attribute stamped when a
+ * row is built, never part of the client-facing payload.
  */
-export type BaseEntityData<EntityType extends string = string> = {
-  id: string;
-  type: EntityType;
-  version: number;
-  created_at: string;
-  updated_at: string;
-  user_id: string;
-  deleted?: SparseFlag;
-  idempotency_key?: string;
+
+/** Universal: every persisted payload carries these. */
+export type BaseEntityData = {
+  type_version: number;
+  idempotency_id: UUIDv4;
+  is_deleted?: true;
 };
 
-export type CreateEntityInput<EntityType extends string = string> = {
-  type: EntityType;
-  user_id: string;
-  /** Discarded on first write. Server mints a UUIDv7. */
-  id?: string;
-  idempotency_key?: string;
+/**
+ * Versioned payloads additionally carry the client-stamped date pair. Joins use
+ * `BaseEntityData` directly — they are written as side effects with no
+ * user-supplied clock, so the row-level dates the store stamps cover audit.
+ */
+export type DatableEntityData = BaseEntityData & {
+  date_created: DateString;
+  date_updated: DateString;
 };
 
-export function mintCreateEntity<EntityType extends string>(
-  input: CreateEntityInput<EntityType>,
-  now: Date = new Date(),
-): BaseEntityData<EntityType> {
-  const created_at = nowIso(now);
-  const entity: BaseEntityData<EntityType> = {
-    id: mintCreateId(input.id),
-    type: input.type,
-    version: 1,
-    created_at,
-    updated_at: created_at,
-    user_id: input.user_id,
+/**
+ * Base fields for a first write: `date_created` and `date_updated` are the
+ * same instant. The caller supplies the payload's schema `type_version` and the
+ * write's idempotency key.
+ */
+export function datableFirstWrite(
+  args: { type_version: number; idempotency_id: UUIDv4 },
+  now: DateString,
+): DatableEntityData {
+  return {
+    type_version: args.type_version,
+    idempotency_id: args.idempotency_id,
+    date_created: now,
+    date_updated: now,
   };
-  if (input.idempotency_key !== undefined) {
-    assertIdempotencyKey(input.idempotency_key);
-    entity.idempotency_key = input.idempotency_key;
-  }
-  return entity;
+}
+
+/**
+ * Base fields for a subsequent write: `date_created` carries forward from the
+ * prior row so it records first-creation, while `date_updated` moves to `now`.
+ * This mirrors how a versioned write preserves the original creation clock
+ * across every later version.
+ */
+export function datableNextWrite(
+  previous: Pick<DatableEntityData, 'date_created'>,
+  args: { type_version: number; idempotency_id: UUIDv4 },
+  now: DateString,
+): DatableEntityData {
+  return {
+    type_version: args.type_version,
+    idempotency_id: args.idempotency_id,
+    date_created: previous.date_created,
+    date_updated: now,
+  };
 }
