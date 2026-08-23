@@ -115,9 +115,25 @@ export type EntityStoreDriver = {
 // factory and therefore through the sparse-flag boundary.
 declare const entityStoreBrand: unique symbol;
 
+/**
+ * The store contract. Data is append-only: a versioned entity moves forward by
+ * minting a new canonical `VERSION-{padded}` snapshot and replacing the
+ * `VERSION-latest` companion pointer — never by rewriting an existing
+ * `VERSION-N` payload (see `versionedPutSpecs`). A `put` or `transactWrite` of a
+ * new latest companion is a pointer replacement carrying the newest snapshot,
+ * not an in-place edit of any prior version. Do not read this API as "upsert
+ * the current row".
+ */
 export type EntityStore = {
   readonly [entityStoreBrand]: true;
   get(key: EntityKey): Promise<Record<string, unknown> | null>;
+  // Low-level upsert at one key: it replaces whatever is stored at `item.pk` /
+  // `item.sk`. This is NOT a versioned write. Route versioned data through
+  // `versionedPutSpecs` + `transactWrite`, so a canonical `VERSION-N` snapshot
+  // is guarded against overwrite and a delete is a new version carrying
+  // `is_deleted` rather than an in-place edit. Reserve `put` for rows outside
+  // the versioned contract — e.g. an append-only row written once at a unique
+  // key.
   put(item: Record<string, unknown>): Promise<void>;
   transactWrite(args: TransactWriteArgs): Promise<void>;
   query(args: EntityQuery): Promise<Array<Record<string, unknown>>>;
@@ -237,13 +253,20 @@ export function buildUpdateExpression(spec: UpdateSpec): {
 }
 
 /**
- * The two Puts a versioned write performs, sharing one partition:
- *   - canonical `VERSION-{padded}`, guarded by `attribute_not_exists(pk)` so a
- *     second writer racing the same version is rejected (→ ConditionalPutFailed
- *     → 409). Canonical rows are immutable once written.
- *   - `VERSION-latest`, written unconditionally with `is_latest`. Transaction
- *     atomicity means it only lands if the canonical Put's condition holds, so
- *     the companion never advances without its canonical snapshot.
+ * The two Puts a versioned write performs, sharing one partition. Data is
+ * append-only: this is how an entity moves forward without ever rewriting an
+ * existing version's payload.
+ *   - canonical `VERSION-{padded}`: written once and never again. The
+ *     `attribute_not_exists(pk)` guard rejects a Put onto an existing version
+ *     (→ ConditionalPutFailedError), so re-persisting the same version — or a
+ *     racing second writer — cannot overwrite the stored snapshot. To change an
+ *     entity, mint `VERSION-{n+1}`; to delete it, mint a new version carrying
+ *     `is_deleted`. Prior canonical rows stay exactly as written, for history.
+ *   - `VERSION-latest`: the companion pointer to the newest snapshot, replaced
+ *     on each write with a full copy of that snapshot. Replacing it is a pointer
+ *     move, not an edit of any `VERSION-N`. Transaction atomicity means it only
+ *     lands if the canonical Put's guard holds, so the pointer never advances
+ *     without its canonical snapshot.
  *
  * `row` is the fully built row minus its key; the version keys are spliced on
  * here so a caller states the version once.
