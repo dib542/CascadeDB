@@ -23,12 +23,14 @@ David squash-merges only. The PR title (≤70 characters) becomes the squash sub
 
 ## Cascade principles
 
-- Thin store: `get` / `put` / `transactWrite` / pk-sk `query`. No product GSIs.
-- Writer-owned cascading partition keys. The last segment is the writer `user_id` or a server-minted UUIDv7 the writer already owns. Security: a hostile writer can only self-DoS.
-- Server-minted identity. First write discards any client `id` and mints a UUIDv7.
-- Idempotency keys are UUIDv4.
-- Versioned OCC: companion `VERSION-latest` plus canonical `VERSION-{padded}`; writes store `current + 1`.
-- Sparse flags are `true` or `undefined`. Dynamo stores `N:1` or omits the attribute.
-- `EntityType` is a generic parameter. Consumers own their unions.
+`@cascade/core` is the domain-free generalization of the ClosetFriend `entitySync` layer. Its shapes and names stay literal to that layer, so a ClosetFriend (or later a Sortaria) adapter maps onto it without translation.
+
+- Thin store: `get` / `put` / `transactWrite` / pk-sk `query`. `transactWrite` takes `{ puts, conditionChecks, updates }`. No product GSIs — a consumer that needs an index adds it in its own layer.
+- Writer-owned cascading partition keys. Segments are `LABEL-value`, joined by `--` (e.g. `USER-{user_id}--BRIEF-{brief_id}`). A key is writer-owned when its root segment is the writer `user_id`, or its tail is a server-minted UUIDv7 the writer owns. A hostile writer can only self-DoS; never flip a key to root at another user with a non-minted tail.
+- Server-minted identity. A first write discards any client id and mints a UUIDv7. Idempotency keys are UUIDv4.
+- Versioned OCC: canonical `VERSION-{padded}` snapshot plus a `VERSION-latest` companion; a write stores `current + 1`, guarded by `attribute_not_exists(pk)` on the canonical row.
+- Sparse flags: any top-level `is_*` attribute is `true` or absent. The store boundary encodes `true` → `N:1` and decodes back; nothing stores `false`.
+- Row and payload field names match ClosetFriend: `pk`, `sk`, `type`, `type_version`, `idempotency_id`, `date_created`, `date_updated`, `is_deleted`, `is_latest`, `is_type_<type>`, `data`.
+- `EntityType` is a generic string parameter. Consumers own their unions; this repo defines none.
 - ClosetFriend domain stays in ClosetFriend. This repo has no Sortaria integration.
-- NodeNext + subpath exports. No root barrels, no `export *`, no `import * as`, no barrel re-exports.
+- NodeNext + subpath exports (`./*.js` → `./src/*.ts`). No root barrels, no `export *`, no `import * as`, no barrel re-exports.
