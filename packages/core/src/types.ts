@@ -10,9 +10,8 @@ export type EntityKey = {
 // --- Row shapes -----------------------------------------------------------
 //
 // The store is generic over the entity-type string: a consumer supplies its
-// own `EntityType` union (ClosetFriend's `'USER' | 'ITEM' | ...`, a later
-// consumer's own set) as the `T` parameter. This package never enumerates
-// product types.
+// own `EntityType` union (e.g. `'USER' | 'ORDER' | ...`) as the `T` parameter.
+// This package never enumerates product types.
 
 /**
  * The `is_type_<type>` SparseFlag every row carries so a scan/index can select

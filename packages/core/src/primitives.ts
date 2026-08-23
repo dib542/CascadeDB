@@ -1,7 +1,7 @@
 /**
- * Type-level primitives shared across the store. These are the branded string
- * shapes ClosetFriend's `entitySync` layer keys on, lifted here verbatim so a
- * consumer adapter can reuse them without redeclaring the format.
+ * Type-level primitives shared across the store: the branded string shapes the
+ * row and key types are built from. A consumer adapter reuses them so it does
+ * not redeclare the format.
  *
  * The template-literal brands are structural, not nominal: any string that
  * matches the shape is assignable, so `uuidv7()` / `uuidv4()` (in `uuid.ts`)

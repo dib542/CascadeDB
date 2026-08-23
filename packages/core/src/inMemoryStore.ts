@@ -45,8 +45,8 @@ const NOT_EXISTS_CONDITIONS = new Set([
 
 /**
  * A raw in-memory driver. `seed` rows are stored as given, so a caller that
- * wants the driver to hold ClosetFriend-style `is_*: true` rows must encode
- * them first — `createInMemoryEntityStore` does this at its boundary.
+ * wants the driver to hold application-form (decoded) `is_*: true` rows must
+ * encode them first — `createInMemoryEntityStore` does this at its boundary.
  */
 export function createInMemoryStoreDriver(
   seed: ReadonlyArray<Record<string, unknown>> = [],

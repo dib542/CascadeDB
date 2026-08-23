@@ -2,9 +2,9 @@
 
 A DynamoDB-shaped entity store.
 
-Product name: **Cascade**. This repo is the generalized extract of the ClosetFriend entity/sync store: writer-owned cascading partition keys, server-minted identity, a thin store, and versioned optimistic concurrency.
+Product name: **Cascade**. It provides writer-owned cascading partition keys, server-minted identity, a thin store, and versioned optimistic concurrency, generic over a consumer's own entity types.
 
-`@cascade/core` keeps the shapes and names of the ClosetFriend `entitySync` layer, so a consumer adapter maps onto it without translation. ClosetFriend domain types stay in ClosetFriend. Consumers (ClosetFriend, and later Sortaria) write their own adapters.
+`@cascade/core` holds only the store contracts and helpers — no product domain types. Each consumer writes its own adapter over the same interface; the shapes and names are stable so an adapter maps onto them without translation.
 
 ## Principles
 

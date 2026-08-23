@@ -4,10 +4,10 @@ import { isUuidv7 } from './uuid.js';
  * Writer-owned cascading partition keys.
  *
  * A partition key is a `--`-joined chain of labeled segments —
- * `USER-{user_id}`, `USER-{user_id}--BRIEF-{brief_id}`,
- * `USER-{user_id}--FOLLOWING`. The `--` separator (not `#`) matches the literal
- * keys ClosetFriend already writes, so a ClosetFriend adapter reuses this
- * builder without re-deriving its key strings.
+ * `USER-{user_id}`, `USER-{user_id}--CHILD-{child_id}`,
+ * `USER-{user_id}--FOLLOWING`. The separator is `--`, not a single character,
+ * so a segment value that itself contains one `-` (a UUID does) never collides
+ * with a boundary; segments reject a literal `--`.
  *
  * ── The security property (do not weaken) ────────────────────────────────
  * The partition direction is a security property, not a query-shape
