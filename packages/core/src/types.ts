@@ -1,4 +1,5 @@
 import type { DateString, UUIDv4 } from './primitives.js';
+import type { VersionLatestSortKey, VersionSortKey } from './version.js';
 
 /** The composite primary key every row is addressed by. */
 export type EntityKey = {
@@ -48,7 +49,10 @@ export type EntityRow<T extends string> = RowBase<T> & {
  * the consumer increments per write). `data` is the consumer's payload.
  */
 export type VersionedEntityRow<T extends string, TPayload> = EntityRow<T> & {
-  sk: `VERSION-${number | 'latest'}`;
+  // The canonical padded key (`VERSION-{padded}`, from `versionSortKey`) or the
+  // `VERSION-latest` companion. Not `VERSION-${number}`: a padded value such as
+  // `VERSION-00000001` does not satisfy `${number}`.
+  sk: VersionSortKey | VersionLatestSortKey;
   date_updated: DateString;
   type_version: number;
   is_latest?: true;
