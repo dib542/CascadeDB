@@ -1,0 +1,20 @@
+{
+  "name": "@cascade/core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "uuid": "^11.1.0"
+  },
+  "exports": {
+    "./primitives": "./src/primitives.ts",
+    "./baseFields": "./src/baseFields.ts",
+    "./types": "./src/types.ts",
+    "./store": "./src/store.ts",
+    "./sparseFlags": "./src/sparseFlags.ts",
+    "./version": "./src/version.ts",
+    "./uuid": "./src/uuid.ts",
+    "./partitionKey": "./src/partitionKey.ts",
+    "./inMemoryStore": "./src/inMemoryStore.ts"
+  }
+}
