@@ -31,6 +31,37 @@ Patterns:
 
 The one in-place mutation is the aggregate-counter row (`AggregateEntityRow`), moved by atomic `ADD` through `transactWrite` `updates`. That moves counters, never an entity's payload or its version history.
 
+## Relations and indexes
+
+The table answers two questions: one entity by identity, and its versions. The table partition key is the entity's instance identity; the table sort key is `VERSION-{n}` / `VERSION-latest`. Relations never go in the table sort key — they are served by secondary indexes. `@cascade/core` ships no indexes; it prescribes the shapes a consumer builds.
+
+### List the children of a parent
+
+To list the direct children of a parent — for example, list a user's items — build one relation index:
+
+- **Composite hash** `(is_type_<parent>_child, <parent_id>, type, is_latest)`, **range** `date_updated`. One Query returns a parent's latest children of one type, newest first.
+- **Direct children only.** The hash includes the sparse `is_type_<parent>_child` flag, which only a direct child carries, so the index stays sparse and deep descendants never appear in it.
+- **`type` pins one child type.** `type` is a real top-level attribute and part of the hash, so one Query lists exactly one child type. Listing every child type is a fan-out — one Query per type.
+- **Vanilla DynamoDB is one hash + one range.** If you express the composite hash through a tool that supports multi-attribute hashes, also give the plain-Dynamo stand-in: a single concatenated hash string `PARENT-{id}--TYPE-{child_type}--LATEST` with range `date_updated`. For "list my items" that is hash `USER-{user_id}--TYPE-ITEM--LATEST`, range `date_updated`.
+- **Index changes are delete + create.** A GSI key schema or projection cannot be edited in place; changing either means dropping and recreating the index.
+
+### Many-to-many is a join entity
+
+A key-value store cannot index an array of ids, so a many-to-many relation is never an id list on a row. Model it as a **join entity** — one row per pair — which decomposes M:N into many-to-one plus one-to-many:
+
+- Two foreign keys on the join, one to each side.
+- A parent-owned partition key (rooted at the owner, per the writer-owned rule), so a Query lists one side's edges.
+- Optional reverse keys (`pk_reverse` / `sk_reverse`) to serve the other direction through a reverse-lookup index.
+
+A join is a **descendant, not a direct child**: it does not carry `is_type_<parent>_child`, so it never crowds the child-list index above.
+
+Lower cardinalities need no join:
+
+- **1:N** is a named foreign key on the many-side row — e.g. `entity_id` on a fact row.
+- **Optional 0:1** is a nullable foreign key, not a join.
+
+Example: an assertion–evidence relation is a join entity `ASSERTION_EVIDENCE` carrying `assertion_id` and `evidence_id`, partitioned under its owner, with optional `pk_reverse` / `sk_reverse` so both "evidence for an assertion" and "assertions citing an evidence" each resolve to a single Query.
+
 ## Package
 
 `@cascade/core` is imported by subpath. There is no root barrel; the package `exports` map is `./*.js` → `./src/*.ts`, so every module is reached by its own path.
