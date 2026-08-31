@@ -21,7 +21,7 @@ Conventional commits only: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
 
 ## Pull requests
 
-David squash-merges only. The PR title (≤70 characters) becomes the squash subject — keep it in conventional-commit form. The body should read as one cohesive change from `main`.
+Squash-merge only. The PR title (≤70 characters) becomes the squash subject — keep it in conventional-commit form. The body should read as one cohesive change from `main`.
 
 ## Cascade principles
 
