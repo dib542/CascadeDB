@@ -1,6 +1,6 @@
 # Agent notes
 
-Product data lives in AWS first. Sortaria's local `.data` is a cache of that. GitHub holds code, not catalogues, JSON dumps, or GLBs. Apps fetch from that store when they run. They do not commit the dump. Scripts are TypeScript. If you do not know which of those a new thing belongs in, ask David before anyone builds it.
+Product data lives in AWS first. Sortaria's local `.data` is a cache of that. GitHub holds code, not catalogues, JSON dumps, or GLBs. Apps fetch from that store when they run. They do not commit the dump. Scripts are TypeScript. If you do not know which of those a new thing belongs in, ask before anyone builds it.
 
 ## Gates
 
