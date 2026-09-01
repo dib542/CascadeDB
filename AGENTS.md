@@ -1,5 +1,7 @@
 # Agent notes
 
+Product data lives in AWS first. Sortaria's local `.data` is a cache of that. GitHub holds code, not catalogues, JSON dumps, or GLBs. Apps fetch from that store when they run. They do not commit the dump. Scripts are TypeScript. If you do not know which of those a new thing belongs in, ask before anyone builds it.
+
 ## Gates
 
 Run from the repo root. CI runs the same sequence.
@@ -19,7 +21,7 @@ Conventional commits only: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
 
 ## Pull requests
 
-David squash-merges only. The PR title (≤70 characters) becomes the squash subject — keep it in conventional-commit form. The body should read as one cohesive change from `main`.
+Squash-merge only. The PR title (≤70 characters) becomes the squash subject — keep it in conventional-commit form. The body should read as one cohesive change from `main`.
 
 ## Cascade principles
 
@@ -37,3 +39,7 @@ David squash-merges only. The PR title (≤70 characters) becomes the squash sub
 - `EntityType` is a generic string parameter. Consumers own their unions; this repo defines none.
 - Product domain stays in the consumer. This repo defines no product entities or integrations.
 - NodeNext + subpath exports (`./*.js` → `./src/*.ts`). No root barrels, no `export *`, no `import * as`, no barrel re-exports.
+
+## Consumers
+
+Sortaria is a product that persists through this store. Its adapter and its entity types live in Sortaria, not here: `@cascade/core` stays generic, and Sortaria owns its own types and maps them onto the store contracts above. Sortaria's local `.data` is a cache of the AWS store described at the top of this file, not a second source of truth.
