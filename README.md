@@ -21,6 +21,7 @@ The store keeps history. A row's payload is never edited in place — reading `p
 
 - **A canonical `VERSION-N` snapshot is written once.** `versionedPutSpecs` guards it with `attribute_not_exists(pk)`, so a second write at the same version is rejected (`ConditionalPutFailedError`), never an overwrite.
 - **`VERSION-latest` is a companion pointer, not the row of record.** Each write replaces it with a full copy of the newest snapshot. Replacing the pointer is not an in-place edit of any prior `VERSION-N`.
+- **`VERSION-latest` never moves backwards.** A write conditions the companion put on the latest it read: the put lands only if the pointer is absent or still unchanged since that read. So latest advances to the version being written, a concurrent or stale writer that holds an older read is rejected, and the pointer can never be sent back to an older snapshot. `versionedPutSpecs` builds this guard.
 - **`put` is a low-level key upsert.** It replaces whatever is at a `pk`/`sk`. Reserve it for rows outside the versioned contract; route versioned data through `versionedPutSpecs` + `transactWrite`.
 
 Patterns:
