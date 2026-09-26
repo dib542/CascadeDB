@@ -6,7 +6,12 @@ import {
   ParentMissingError,
   versionedPutSpecs,
 } from './store.js';
+import { nowDateString } from './primitives.js';
 import { VERSION_LATEST_SK, versionSortKey } from './version.js';
+
+const T1 = nowDateString(new Date('2026-01-01T00:00:00.000Z'));
+const T2 = nowDateString(new Date('2026-01-02T00:00:00.000Z'));
+const T3 = nowDateString(new Date('2026-01-03T00:00:00.000Z'));
 
 describe('InMemory entity store', () => {
   it('gets, puts, and queries by pk with an sk prefix', async () => {
@@ -51,13 +56,23 @@ describe('InMemory entity store', () => {
     const pk = 'USER-writer--NOTE-1';
 
     await store.transactWrite({
-      puts: versionedPutSpecs(pk, { type: 'NOTE', type_version: 1, data: { title: 'v1' } }, 1),
+      puts: versionedPutSpecs(
+        pk,
+        { type: 'NOTE', type_version: 1, data: { title: 'v1' }, date_updated: T1 },
+        1,
+        null,
+      ),
     });
     expect((await store.get({ pk, sk: VERSION_LATEST_SK }))?.data).toEqual({ title: 'v1' });
     expect((await store.get({ pk, sk: versionSortKey(1) }))?.data).toEqual({ title: 'v1' });
 
     await store.transactWrite({
-      puts: versionedPutSpecs(pk, { type: 'NOTE', type_version: 1, data: { title: 'v2' } }, 2),
+      puts: versionedPutSpecs(
+        pk,
+        { type: 'NOTE', type_version: 1, data: { title: 'v2' }, date_updated: T2 },
+        2,
+        { date_updated: T1 },
+      ),
     });
     expect((await store.get({ pk, sk: VERSION_LATEST_SK }))?.data).toEqual({ title: 'v2' });
     expect((await store.get({ pk, sk: versionSortKey(1) }))?.data).toEqual({ title: 'v1' });
@@ -65,9 +80,110 @@ describe('InMemory entity store', () => {
     // A second writer racing the same version hits the canonical OCC guard.
     await expect(
       store.transactWrite({
-        puts: versionedPutSpecs(pk, { type: 'NOTE', type_version: 1, data: { title: 'race' } }, 2),
+        puts: versionedPutSpecs(
+          pk,
+          { type: 'NOTE', type_version: 1, data: { title: 'race' }, date_updated: T3 },
+          2,
+          { date_updated: T2 },
+        ),
       }),
     ).rejects.toBeInstanceOf(ConditionalPutFailedError);
+  });
+
+  it('rejects a stale writer and leaves VERSION-latest unchanged', async () => {
+    const store = createInMemoryEntityStore();
+    const pk = 'USER-writer--NOTE-1';
+    await store.transactWrite({
+      puts: versionedPutSpecs(
+        pk,
+        { type: 'NOTE', data: { title: 'v1' }, date_updated: T1 },
+        1,
+        null,
+      ),
+    });
+    await store.transactWrite({
+      puts: versionedPutSpecs(pk, { type: 'NOTE', data: { title: 'v2' }, date_updated: T2 }, 2, {
+        date_updated: T1,
+      }),
+    });
+
+    // A writer still holding the v1 snapshot (it read latest at T1) tries to
+    // write v3. Its canonical slot is free, but latest has already moved to T2,
+    // so the companion guard fails and cancels the whole transaction.
+    await expect(
+      store.transactWrite({
+        puts: versionedPutSpecs(
+          pk,
+          { type: 'NOTE', data: { title: 'stale-v3' }, date_updated: T3 },
+          3,
+          {
+            date_updated: T1,
+          },
+        ),
+      }),
+    ).rejects.toBeInstanceOf(ConditionalPutFailedError);
+
+    // latest still points at v2, and the stale canonical V3 was not written.
+    expect((await store.get({ pk, sk: VERSION_LATEST_SK }))?.data).toEqual({ title: 'v2' });
+    expect(await store.get({ pk, sk: versionSortKey(3) })).toBeNull();
+  });
+
+  it('lets a current writer move VERSION-latest forward', async () => {
+    const store = createInMemoryEntityStore();
+    const pk = 'USER-writer--NOTE-1';
+    await store.transactWrite({
+      puts: versionedPutSpecs(
+        pk,
+        { type: 'NOTE', data: { title: 'v1' }, date_updated: T1 },
+        1,
+        null,
+      ),
+    });
+    await store.transactWrite({
+      puts: versionedPutSpecs(pk, { type: 'NOTE', data: { title: 'v2' }, date_updated: T2 }, 2, {
+        date_updated: T1,
+      }),
+    });
+
+    const latest = await store.get({ pk, sk: VERSION_LATEST_SK });
+    expect(latest?.data).toEqual({ title: 'v2' });
+    expect(latest?.date_updated).toBe(T2);
+  });
+
+  it('treats an identical VERSION-latest rewrite as a no-op', async () => {
+    const store = createInMemoryEntityStore();
+    const pk = 'USER-writer--NOTE-1';
+    await store.transactWrite({
+      puts: versionedPutSpecs(
+        pk,
+        { type: 'NOTE', data: { title: 'v1' }, date_updated: T1 },
+        1,
+        null,
+      ),
+    });
+    const before = await store.get({ pk, sk: VERSION_LATEST_SK });
+
+    // Re-apply only the latest companion, identical content, with the seen it
+    // still holds: the guard passes (unchanged since read), the write is
+    // identical, so nothing throws and nothing changes.
+    const [, latestPut] = versionedPutSpecs(
+      pk,
+      { type: 'NOTE', data: { title: 'v1' }, date_updated: T1 },
+      1,
+      { date_updated: T1 },
+    );
+    await store.transactWrite({ puts: [latestPut] });
+
+    expect(await store.get({ pk, sk: VERSION_LATEST_SK })).toEqual(before);
+  });
+
+  it('still throws for a ConditionExpression form it does not support', async () => {
+    const store = createInMemoryEntityStore();
+    await expect(
+      store.transactWrite({
+        puts: [{ item: { pk: 'X', sk: 'Y' }, conditionExpression: 'attribute_exists(pk)' }],
+      }),
+    ).rejects.toThrow(/unsupported ConditionExpression/);
   });
 
   it('cancels the whole transaction when a parent condition check fails', async () => {
