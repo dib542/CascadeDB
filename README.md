@@ -49,7 +49,7 @@ To list the direct children of a parent — for example, list a user's items —
 
 A key-value store cannot index an array of ids, so a many-to-many relation is never an id list on a row. Model it as a **join entity** — one row per pair — which decomposes M:N into many-to-one plus one-to-many:
 
-- Two foreign keys on the join, one to each side.
+- Two foreign keys on the join, one to each side. **Each foreign key names a specific version of the versioned side it links**, never the bare entity id — see [Join rows link versions](#join-rows-link-versions).
 - A parent-owned partition key (rooted at the owner, per the writer-owned rule), so a Query lists one side's edges.
 - Optional reverse keys (`pk_reverse` / `sk_reverse`) to serve the other direction through a reverse-lookup index.
 
@@ -60,7 +60,19 @@ Lower cardinalities need no join:
 - **1:N** is a named foreign key on the many-side row — e.g. `entity_id` on a fact row.
 - **Optional 0:1** is a nullable foreign key, not a join.
 
-Example: an assertion–evidence relation is a join entity `ASSERTION_EVIDENCE` carrying `assertion_id` and `evidence_id`, partitioned under its owner, with optional `pk_reverse` / `sk_reverse` so both "evidence for an assertion" and "assertions citing an evidence" each resolve to a single Query.
+### Join rows link versions
+
+A join row links entity **versions**, never bare (unversioned) entities. Its key names the specific version of each versioned side it links, together with the join's **role** when it has one. Reading a fact that disputes an assertion, the join key fragment is `FACT-{fact_id}--VERSION-{n}--ASSERTION-{assertion_id}--VERSION-{m}--disputing`: the fact version, the assertion version, and the role. A link between other versions, or with a `supporting` role, is a different key — it cannot share a slot.
+
+Because versions are append-only, a new version of either side gets its **own** join rows; it never edits or reuses the previous version's:
+
+- Fact version N links assertion version M with a role (`supporting`, `disputing`). Those rows belong to fact vN.
+- Publishing fact version N+1 writes fresh join rows under vN+1 — with whatever links vN+1 actually has — and leaves vN's joins untouched, as history.
+- A reader of fact vN takes **only vN's joins**, normally the latest version's. It never unions links across versions.
+
+Keying a join on bare, unversioned ids collapses this: a later version's link lands in an earlier version's slot (a `disputing` link overwrites a `supporting` one), and a reader that rebuilds relations from every link ever written mixes versions that were never true together. The version (and role) in the key is what keeps each version's relations its own. `@cascade/core` ships only the generic segment builders (`labeledSegment`, `cascadingPartitionKey`); the consumer's join key builder is where the side versions are required.
+
+Example: an assertion–evidence relation is a join entity `ASSERTION_EVIDENCE` whose key names the assertion version and the evidence version it links (plus a role if the relation has one), partitioned under its owner, with optional `pk_reverse` / `sk_reverse` so both "evidence for this assertion version" and "assertions citing this evidence version" each resolve to a single Query.
 
 ## Package
 
