@@ -283,11 +283,13 @@ export type SeenLatest = { readonly date_updated: DateString } | null;
  * The two Puts a versioned write performs, sharing one partition. Data is
  * append-only: this is how an entity moves forward without ever rewriting an
  * existing version's payload.
- *   - canonical `VERSION-{padded}`: written once and never again. The
+ *   - canonical `VERSION-{padded}`: written once and never again. `padVersion`
+ *     zero-pads the number to `VERSION_SK_PAD_WIDTH` (eight) digits — e.g.
+ *     `VERSION-00000002` — so canonical keys sort in version order. The
  *     `attribute_not_exists(pk)` guard rejects a Put onto an existing version
  *     (→ ConditionalPutFailedError), so re-persisting the same version — or a
  *     racing second writer — cannot overwrite the stored snapshot. To change an
- *     entity, mint `VERSION-{n+1}`; to delete it, mint a new version carrying
+ *     entity, mint the next version; to delete it, mint a new version carrying
  *     `is_deleted`. Prior canonical rows stay exactly as written, for history.
  *   - `VERSION-latest`: the companion pointer to the newest snapshot. Its Put
  *     is conditioned on `seenLatest` — the companion the writer read before
