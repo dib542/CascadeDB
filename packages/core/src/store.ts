@@ -12,6 +12,7 @@
  * branded so it can only be obtained from `createEntityStore`; a hand-rolled
  * store object does not type-check.
  */
+import type { DateString } from './primitives.js';
 import { decodeSparseFlags, encodeSparseFlags } from './sparseFlags.js';
 import type { EntityKey } from './types.js';
 import { VERSION_LATEST_SK, versionSortKey } from './version.js';
@@ -57,13 +58,20 @@ export class ConditionalPutFailedError extends Error {
 
 /**
  * A Put with an optional ConditionExpression. When set, the write is rejected
- * if the condition is false at write time — the canonical use is
- * `attribute_not_exists(pk)` for optimistic concurrency on a versioned
- * canonical row.
+ * if the condition is false at write time. Canonical uses:
+ *   - `attribute_not_exists(pk)` — optimistic concurrency on a versioned
+ *     canonical row (write-once).
+ *   - `attribute_not_exists(pk) OR #name = :value` — compare-and-swap on a
+ *     companion pointer: replace it only if absent, or still the value the
+ *     writer read. `expressionAttributeNames` / `expressionAttributeValues`
+ *     bind the placeholders (a reserved-word-safe `#name`, and the `:value`).
+ * Condition values are never sparse-flag-encoded — only the `item` is.
  */
 export type PutSpec = {
   item: Record<string, unknown>;
   conditionExpression?: string;
+  expressionAttributeNames?: Record<string, string>;
+  expressionAttributeValues?: Record<string, unknown>;
 };
 
 /**
@@ -146,11 +154,20 @@ export type EntityStore = {
 // `exactOptionalPropertyTypes` shape is preserved.
 function encodeTransactWriteArgs(args: TransactWriteArgs): TransactWriteArgs {
   const out: TransactWriteArgs = {
-    puts: args.puts.map((put) =>
-      put.conditionExpression === undefined
-        ? { item: encodeSparseFlags(put.item) }
-        : { item: encodeSparseFlags(put.item), conditionExpression: put.conditionExpression },
-    ),
+    puts: args.puts.map((put) => {
+      // Only the item is encoded; the condition placeholders (names/values)
+      // carry through untouched — a condition compares stored attributes such
+      // as `date_updated`, never a sparse flag.
+      const next: PutSpec = { item: encodeSparseFlags(put.item) };
+      if (put.conditionExpression !== undefined) next.conditionExpression = put.conditionExpression;
+      if (put.expressionAttributeNames !== undefined) {
+        next.expressionAttributeNames = put.expressionAttributeNames;
+      }
+      if (put.expressionAttributeValues !== undefined) {
+        next.expressionAttributeValues = put.expressionAttributeValues;
+      }
+      return next;
+    }),
   };
   if (args.conditionChecks !== undefined) out.conditionChecks = args.conditionChecks;
   if (args.updates !== undefined) {
@@ -253,36 +270,62 @@ export function buildUpdateExpression(spec: UpdateSpec): {
 }
 
 /**
+ * What the writer read for the `VERSION-latest` companion before this write:
+ * `null` when it was absent (a first write), otherwise the companion's
+ * `date_updated`. `versionedPutSpecs` conditions the latest Put on this, so the
+ * companion is replaced only when it is still what the writer read (or absent).
+ * VERSION-latest therefore never moves to a snapshot the writer did not build
+ * on — it advances to the version being written and never regresses.
+ */
+export type SeenLatest = { readonly date_updated: DateString } | null;
+
+/**
  * The two Puts a versioned write performs, sharing one partition. Data is
  * append-only: this is how an entity moves forward without ever rewriting an
  * existing version's payload.
- *   - canonical `VERSION-{padded}`: written once and never again. The
+ *   - canonical `VERSION-{padded}`: written once and never again. `padVersion`
+ *     zero-pads the number to `VERSION_SK_PAD_WIDTH` (eight) digits — e.g.
+ *     `VERSION-00000002` — so canonical keys sort in version order. The
  *     `attribute_not_exists(pk)` guard rejects a Put onto an existing version
  *     (→ ConditionalPutFailedError), so re-persisting the same version — or a
  *     racing second writer — cannot overwrite the stored snapshot. To change an
- *     entity, mint `VERSION-{n+1}`; to delete it, mint a new version carrying
+ *     entity, mint the next version; to delete it, mint a new version carrying
  *     `is_deleted`. Prior canonical rows stay exactly as written, for history.
- *   - `VERSION-latest`: the companion pointer to the newest snapshot, replaced
- *     on each write with a full copy of that snapshot. Replacing it is a pointer
- *     move, not an edit of any `VERSION-N`. Transaction atomicity means it only
- *     lands if the canonical Put's guard holds, so the pointer never advances
- *     without its canonical snapshot.
+ *   - `VERSION-latest`: the companion pointer to the newest snapshot. Its Put
+ *     is conditioned on `seenLatest` — the companion the writer read before
+ *     this write. It lands only when the pointer is absent, or still that same
+ *     one (compare-and-swap on `date_updated`), so a stale writer whose read is
+ *     out of date is rejected and VERSION-latest never moves backwards to an
+ *     older snapshot. Transaction atomicity means it only lands if the
+ *     canonical Put's guard also holds, so the pointer never advances without
+ *     its canonical snapshot.
  *
- * `row` is the fully built row minus its key; the version keys are spliced on
- * here so a caller states the version once.
+ * `row` is the fully built row minus its key (it must carry `date_updated`, the
+ * attribute the companion compare-and-swap reads); the version keys are spliced
+ * on here so a caller states the version once. `seenLatest` is `null` for a
+ * first write (the writer read no companion) or the `date_updated` it read.
  */
 export function versionedPutSpecs(
   pk: string,
   row: Record<string, unknown>,
   version: number,
+  seenLatest: SeenLatest,
 ): [PutSpec, PutSpec] {
-  return [
-    {
-      item: { ...row, pk, sk: versionSortKey(version) },
-      conditionExpression: 'attribute_not_exists(pk)',
-    },
-    {
-      item: { ...row, pk, sk: VERSION_LATEST_SK, is_latest: true },
-    },
-  ];
+  const canonical: PutSpec = {
+    item: { ...row, pk, sk: versionSortKey(version) },
+    conditionExpression: 'attribute_not_exists(pk)',
+  };
+
+  const latestItem = { ...row, pk, sk: VERSION_LATEST_SK, is_latest: true };
+  const latest: PutSpec =
+    seenLatest === null
+      ? { item: latestItem, conditionExpression: 'attribute_not_exists(pk)' }
+      : {
+          item: latestItem,
+          conditionExpression: 'attribute_not_exists(pk) OR #latest_seen = :latest_seen',
+          expressionAttributeNames: { '#latest_seen': 'date_updated' },
+          expressionAttributeValues: { ':latest_seen': seenLatest.date_updated },
+        };
+
+  return [canonical, latest];
 }

@@ -23,6 +23,7 @@ import {
   type EntityQuery,
   type EntityStore,
   type EntityStoreDriver,
+  type PutSpec,
   type TransactWriteArgs,
 } from './store.js';
 import type { EntityKey } from './types.js';
@@ -35,13 +36,49 @@ function clone(item: Record<string, unknown>): Record<string, unknown> {
   return structuredClone(item);
 }
 
-// The only Put conditions the store issues today are optimistic-concurrency
-// existence guards. Both forms are equivalent for our single-item Puts (pk and
-// sk are always set together), so one composite-key existence check covers both.
+// Plain existence guards. Both forms are equivalent for our single-item Puts
+// (pk and sk are always set together), so one composite-key existence check
+// covers both.
 const NOT_EXISTS_CONDITIONS = new Set([
   'attribute_not_exists(pk)',
   'attribute_not_exists(pk) AND attribute_not_exists(sk)',
 ]);
+
+// A compare-and-swap guard: absent, or a named attribute still equals the value
+// the writer read. This is what `versionedPutSpecs` emits to keep VERSION-latest
+// from moving backwards.
+const SEEN_GUARD = /^attribute_not_exists\(pk\) OR (#\S+) = (:\S+)$/;
+
+/**
+ * Evaluate exactly the ConditionExpression forms `versionedPutSpecs` emits
+ * against the stored row. Anything else throws, so an unhandled form is a loud
+ * error rather than a silent pass.
+ */
+function putConditionHolds(stored: Record<string, unknown> | undefined, put: PutSpec): boolean {
+  const expr = put.conditionExpression;
+  if (expr === undefined) return true;
+  const absent = stored === undefined;
+
+  if (NOT_EXISTS_CONDITIONS.has(expr)) return absent;
+
+  const seen = SEEN_GUARD.exec(expr);
+  if (seen) {
+    if (absent) return true;
+    const nameToken = seen[1];
+    const valueToken = seen[2];
+    const attr = nameToken === undefined ? undefined : put.expressionAttributeNames?.[nameToken];
+    if (attr === undefined) {
+      throw new Error(`InMemoryEntityStore: missing ExpressionAttributeName for "${expr}"`);
+    }
+    const values = put.expressionAttributeValues ?? {};
+    if (valueToken === undefined || !(valueToken in values)) {
+      throw new Error(`InMemoryEntityStore: missing ExpressionAttributeValue for "${expr}"`);
+    }
+    return stored[attr] === values[valueToken];
+  }
+
+  throw new Error(`InMemoryEntityStore: unsupported ConditionExpression "${expr}"`);
+}
 
 /**
  * A raw in-memory driver. `seed` rows are stored as given, so a caller that
@@ -91,16 +128,10 @@ export function createInMemoryStoreDriver(
       }
       if (missing.length > 0) throw new ParentMissingError(missing);
 
-      for (const { item, conditionExpression } of puts) {
-        if (conditionExpression === undefined) continue;
-        if (!NOT_EXISTS_CONDITIONS.has(conditionExpression)) {
-          throw new Error(
-            `InMemoryEntityStore: unsupported ConditionExpression "${conditionExpression}"`,
-          );
-        }
-        if (rows.has(keyOf(item))) {
+      for (const put of puts) {
+        if (!putConditionHolds(rows.get(keyOf(put.item)), put)) {
           throw new ConditionalPutFailedError(
-            `Conditional Put failed for pk=${String(item.pk)}, sk=${String(item.sk)}`,
+            `Conditional Put failed for pk=${String(put.item.pk)}, sk=${String(put.item.sk)}`,
           );
         }
       }

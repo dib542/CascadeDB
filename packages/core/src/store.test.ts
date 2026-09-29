@@ -6,6 +6,7 @@ import {
   versionedPutSpecs,
 } from './store.js';
 import { createInMemoryStoreDriver } from './inMemoryStore.js';
+import { nowDateString } from './primitives.js';
 import { VERSION_LATEST_SK, versionSortKey } from './version.js';
 
 describe('buildUpdateExpression', () => {
@@ -38,16 +39,36 @@ describe('buildUpdateExpression', () => {
 });
 
 describe('versionedPutSpecs', () => {
-  it('guards the canonical snapshot with OCC and writes latest unconditionally', () => {
-    const row = { type: 'NOTE', data: { title: 'hello' } };
-    const [canonical, latest] = versionedPutSpecs('USER-w--NOTE-1', row, 2);
+  const T1 = nowDateString(new Date('2026-01-01T00:00:00.000Z'));
+  const T2 = nowDateString(new Date('2026-01-02T00:00:00.000Z'));
+
+  it('guards the canonical snapshot and conditions latest on the seen companion', () => {
+    const row = { type: 'NOTE', data: { title: 'hello' }, date_updated: T2 };
+    const [canonical, latest] = versionedPutSpecs('USER-w--NOTE-1', row, 2, { date_updated: T1 });
 
     expect(canonical.item.sk).toBe(versionSortKey(2));
     expect(canonical.conditionExpression).toBe('attribute_not_exists(pk)');
 
     expect(latest.item.sk).toBe(VERSION_LATEST_SK);
     expect(latest.item.is_latest).toBe(true);
-    expect(latest.conditionExpression).toBeUndefined();
+    // Compare-and-swap on the companion the writer read, so latest never regresses.
+    expect(latest.conditionExpression).toBe(
+      'attribute_not_exists(pk) OR #latest_seen = :latest_seen',
+    );
+    expect(latest.expressionAttributeNames).toEqual({ '#latest_seen': 'date_updated' });
+    expect(latest.expressionAttributeValues).toEqual({ ':latest_seen': T1 });
+  });
+
+  it('conditions latest on absence for a first write (seenLatest null)', () => {
+    const [canonical, latest] = versionedPutSpecs(
+      'USER-w--NOTE-1',
+      { type: 'NOTE', data: {} },
+      1,
+      null,
+    );
+    expect(canonical.conditionExpression).toBe('attribute_not_exists(pk)');
+    expect(latest.conditionExpression).toBe('attribute_not_exists(pk)');
+    expect(latest.expressionAttributeValues).toBeUndefined();
   });
 });
 
