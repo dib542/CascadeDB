@@ -49,7 +49,7 @@ To list the direct children of a parent — for example, list a user's items —
 
 A key-value store cannot index an array of ids, so a many-to-many relation is never an id list on a row. Model it as a **join entity** — one row per pair — which decomposes M:N into many-to-one plus one-to-many:
 
-- Two foreign keys on the join, one to each side.
+- Two foreign keys on the join, one to each side. **Each foreign key names a specific version of the versioned side it links**, never the bare entity id — see [Join rows link versions](#join-rows-link-versions).
 - A parent-owned partition key (rooted at the owner, per the writer-owned rule), so a Query lists one side's edges.
 - Optional reverse keys (`pk_reverse` / `sk_reverse`) to serve the other direction through a reverse-lookup index.
 
@@ -60,7 +60,22 @@ Lower cardinalities need no join:
 - **1:N** is a named foreign key on the many-side row — e.g. `entity_id` on a fact row.
 - **Optional 0:1** is a nullable foreign key, not a join.
 
-Example: an assertion–evidence relation is a join entity `ASSERTION_EVIDENCE` carrying `assertion_id` and `evidence_id`, partitioned under its owner, with optional `pk_reverse` / `sk_reverse` so both "evidence for an assertion" and "assertions citing an evidence" each resolve to a single Query.
+### Join rows link versions
+
+A join row links entity **versions**, never bare (unversioned) entities, and there is exactly **one** join row per versioned pair. The nature of the join — a role, a weight, any detail — lives in `data`, never as a key suffix: a detail suffix on the key would let one pair of versions hold more than one row (one per suffix value), which is the collision to avoid. One pair, one row; the row's `data` says what the link is.
+
+The key names each side's zero-padded version (`VERSION-00000002`, eight digits — the same padding a canonical sort key uses). One side owns the partition and names the collection; the other side keys the row; the reverse pair swaps them so each direction is a single Query. For a join linking one parent version to each of its member versions:
+
+- **pk**: `USER-{user_id}--OUTFIT-{outfit_id}--VERSION-00000002--ITEM` — this parent version's member collection.
+- **sk**: `USER-{user_id}--ITEM-{item_id}--VERSION-00000001` — the member version linked.
+- **pk_reverse** / **sk_reverse** swap the sides the same way: `USER-{user_id}--ITEM-{item_id}--VERSION-00000001--OUTFIT` and `USER-{user_id}--OUTFIT-{outfit_id}--VERSION-00000002`.
+- **data** carries the linked ids, their versions, and any join detail.
+
+Query by `pk` lists every member of one parent version; a reverse GSI on `pk_reverse` lists every parent of one member version.
+
+Because versions are append-only, a new version of either side gets its **own** join rows and leaves the previous version's untouched, as history. A reader of a given version takes **only** that version's joins (normally the latest), never a union across versions.
+
+Keying a join on bare, unversioned ids collapses this: a later version's link lands in an earlier version's slot, and a reader that rebuilds relations from every link ever written mixes versions that were never true together. The padded version in each key is what keeps a version's relations its own. `@cascade/core` ships only the generic segment builders (`labeledSegment`, `cascadingPartitionKey`); the consumer's join key builder is where the side versions are required.
 
 ## Package
 
