@@ -59,21 +59,24 @@ export type VersionedEntityRow<T extends string, TPayload> = EntityRow<T> & {
 };
 
 /**
- * A join row links two entity VERSIONS, never bare (unversioned) entities. Its
- * key names the specific version of each versioned side it links — plus the
- * join's role when it has one (e.g. supporting vs disputing) — so a link
- * between one pair of versions can never land in another pair's slot. Because
- * versions are append-only, a new version of either side gets its own join
- * rows; a reader takes only the joins of the version it is reading (normally
- * the latest) and never unions links across versions.
+ * A join row links two entity VERSIONS, never bare (unversioned) entities, and
+ * there is exactly one join row per versioned pair. Its key names the padded
+ * version of each side it links, so a link between one pair of versions can
+ * never land in another pair's slot. The nature of the join — a role, a weight,
+ * any detail — lives in `data`, never as a key suffix (a suffix would let one
+ * pair hold two contradictory rows). Because versions are append-only, a new
+ * version of either side gets its own join rows; a reader takes only the joins
+ * of the version it is reading (normally the latest) and never unions links
+ * across versions.
  *
  * A single written row, with no `VERSION-latest` companion: unlike a versioned
  * entity, nothing here points a reader at "the current version's" joins — the
- * version in the key is what scopes them. Most joins also carry reverse-lookup
- * keys for the other direction of the edge; edges that fan out from one side
- * omit them, so both are optional. The version-bearing key is the consumer's to
- * build (this package ships only the generic segment builders); `data`
- * typically carries the linked (id, version) pairs and the role.
+ * padded version in the key is what scopes them. Most joins also carry
+ * reverse-lookup keys (`pk_reverse` / `sk_reverse`) that swap the sides for the
+ * other direction of the edge; edges that fan out from one side omit them, so
+ * both are optional. The version-bearing key is the consumer's to build (this
+ * package ships only the generic segment builders); `data` typically carries
+ * the linked (id, version) pairs and any join detail.
  */
 export type JoinEntityRow<T extends string, TPayload> = EntityRow<T> & {
   pk_reverse?: string;

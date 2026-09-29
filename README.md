@@ -62,17 +62,20 @@ Lower cardinalities need no join:
 
 ### Join rows link versions
 
-A join row links entity **versions**, never bare (unversioned) entities. Its key names the specific version of each versioned side it links, together with the join's **role** when it has one. Reading a fact that disputes an assertion, the join key fragment is `FACT-{fact_id}--VERSION-{n}--ASSERTION-{assertion_id}--VERSION-{m}--disputing`: the fact version, the assertion version, and the role. A link between other versions, or with a `supporting` role, is a different key — it cannot share a slot.
+A join row links entity **versions**, never bare (unversioned) entities, and there is exactly **one** join row per versioned pair. The nature of the join — a role, a weight, any detail — lives in `data`, never as a key suffix: a detail suffix on the key would let one pair of versions hold more than one row (one per suffix value), which is the collision to avoid. One pair, one row; the row's `data` says what the link is.
 
-Because versions are append-only, a new version of either side gets its **own** join rows; it never edits or reuses the previous version's:
+The key names each side's zero-padded version (`VERSION-00000002`, eight digits — the same padding a canonical sort key uses). One side owns the partition and names the collection; the other side keys the row; the reverse pair swaps them so each direction is a single Query. For a join linking one parent version to each of its member versions:
 
-- Fact version N links assertion version M with a role (`supporting`, `disputing`). Those rows belong to fact vN.
-- Publishing fact version N+1 writes fresh join rows under vN+1 — with whatever links vN+1 actually has — and leaves vN's joins untouched, as history.
-- A reader of fact vN takes **only vN's joins**, normally the latest version's. It never unions links across versions.
+- **pk**: `USER-{user_id}--OUTFIT-{outfit_id}--VERSION-00000002--ITEM` — this parent version's member collection.
+- **sk**: `USER-{user_id}--ITEM-{item_id}--VERSION-00000001` — the member version linked.
+- **pk_reverse** / **sk_reverse** swap the sides the same way: `USER-{user_id}--ITEM-{item_id}--VERSION-00000001--OUTFIT` and `USER-{user_id}--OUTFIT-{outfit_id}--VERSION-00000002`.
+- **data** carries the linked ids, their versions, and any join detail.
 
-Keying a join on bare, unversioned ids collapses this: a later version's link lands in an earlier version's slot (a `disputing` link overwrites a `supporting` one), and a reader that rebuilds relations from every link ever written mixes versions that were never true together. The version (and role) in the key is what keeps each version's relations its own. `@cascade/core` ships only the generic segment builders (`labeledSegment`, `cascadingPartitionKey`); the consumer's join key builder is where the side versions are required.
+Query by `pk` lists every member of one parent version; a reverse GSI on `pk_reverse` lists every parent of one member version.
 
-Example: an assertion–evidence relation is a join entity `ASSERTION_EVIDENCE` whose key names the assertion version and the evidence version it links (plus a role if the relation has one), partitioned under its owner, with optional `pk_reverse` / `sk_reverse` so both "evidence for this assertion version" and "assertions citing this evidence version" each resolve to a single Query.
+Because versions are append-only, a new version of either side gets its **own** join rows and leaves the previous version's untouched, as history. A reader of a given version takes **only** that version's joins (normally the latest), never a union across versions.
+
+Keying a join on bare, unversioned ids collapses this: a later version's link lands in an earlier version's slot, and a reader that rebuilds relations from every link ever written mixes versions that were never true together. The padded version in each key is what keeps a version's relations its own. `@cascade/core` ships only the generic segment builders (`labeledSegment`, `cascadingPartitionKey`); the consumer's join key builder is where the side versions are required.
 
 ## Package
 
