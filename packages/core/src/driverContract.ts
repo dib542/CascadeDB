@@ -12,16 +12,40 @@ import {
   buildUpdateExpression,
   ConditionalPutFailedError,
   createEntityStore,
+  ParentMissingError,
   type EntityStoreDriver,
 } from './store.js';
 
 export function runDriverContract(makeDriver: () => EntityStoreDriver): void {
   describe('EntityStoreDriver contract', () => {
-    it('rejects two actions on one item in a transaction', async () => {
+    // DynamoDB rejects a transaction that touches one item more than once, for
+    // every pairing of action kinds. Dropping conditionChecks or updates from
+    // the dedup must make one of these fail.
+    it('rejects a put and a put on one item', async () => {
       const driver = makeDriver();
       const item = { pk: 'X', sk: 'Y', v: 1 };
       await expect(
         driver.transactWrite({ puts: [{ item }, { item: { ...item, v: 2 } }] }),
+      ).rejects.toThrow(/one item/);
+    });
+
+    it('rejects a put and a conditionCheck on one item', async () => {
+      const driver = makeDriver();
+      await expect(
+        driver.transactWrite({
+          puts: [{ item: { pk: 'X', sk: 'Y' } }],
+          conditionChecks: [{ pk: 'X', sk: 'Y' }],
+        }),
+      ).rejects.toThrow(/one item/);
+    });
+
+    it('rejects a put and an update on one item', async () => {
+      const driver = makeDriver();
+      await expect(
+        driver.transactWrite({
+          puts: [{ item: { pk: 'X', sk: 'Y' } }],
+          updates: [{ key: { pk: 'X', sk: 'Y' }, set: { v: 1 } }],
+        }),
       ).rejects.toThrow(/one item/);
     });
 
@@ -45,6 +69,47 @@ export function runDriverContract(makeDriver: () => EntityStoreDriver): void {
           ],
         }),
       ).rejects.toBeInstanceOf(ConditionalPutFailedError);
+    });
+
+    it('rolls back the whole transaction when one condition fails', async () => {
+      const driver = makeDriver();
+      await driver.put({ pk: 'A', sk: 'S', v: 1 });
+      await expect(
+        driver.transactWrite({
+          puts: [
+            { item: { pk: 'B', sk: 'S', v: 1 } },
+            { item: { pk: 'A', sk: 'S', v: 2 }, conditionExpression: 'attribute_not_exists(pk)' },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(ConditionalPutFailedError);
+      // All-or-nothing: the sibling put did not land and the existing row is untouched.
+      expect(await driver.get({ pk: 'B', sk: 'S' })).toBeNull();
+      expect((await driver.get({ pk: 'A', sk: 'S' }))?.v).toBe(1);
+    });
+
+    it('applies an update: seeds once, then adds', async () => {
+      const driver = makeDriver();
+      const key = { pk: 'C', sk: 'S' };
+      await driver.transactWrite({
+        puts: [],
+        updates: [{ key, setIfNotExists: { type: 'T' }, add: { n: 2 } }],
+      });
+      await driver.transactWrite({ puts: [], updates: [{ key, add: { n: 3 } }] });
+      expect(await driver.get(key)).toMatchObject({ type: 'T', n: 5 });
+    });
+
+    it('honours a conditionCheck: missing parent rolls back, present parent passes', async () => {
+      const driver = makeDriver();
+      const child = { item: { pk: 'D', sk: 'S' } };
+      const parent = { pk: 'PARENT', sk: 'S' };
+      await expect(
+        driver.transactWrite({ puts: [child], conditionChecks: [parent] }),
+      ).rejects.toBeInstanceOf(ParentMissingError);
+      expect(await driver.get(child.item)).toBeNull();
+
+      await driver.put({ ...parent, v: 1 });
+      await driver.transactWrite({ puts: [child], conditionChecks: [parent] });
+      expect(await driver.get(child.item)).not.toBeNull();
     });
 
     it('applies the sparse-flag boundary through createEntityStore', async () => {
