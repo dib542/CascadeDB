@@ -45,10 +45,16 @@ export function readText(path) {
 
 // --- Rule 1: product-domain leak ------------------------------------------
 // Cascade is context-independent — no consumer's product domain names in the
-// store, its docs, or the PR text.
+// store, its docs, or the PR text. Case-insensitive and word-bounded, so
+// `sortaria` / `SORTARIA` / `Closetfriend` and `entitySync` / `entity sync` /
+// `entity-sync` are all caught, but a product name inside a longer word is not.
+// The join-role terms are only flagged in a role or key-suffix context
+// (`--supporting`, `role: 'disputing'`) — never as the plain English words;
+// the unpadded-version and join-key checks already cover the old key suffix.
 export const PRODUCT_DOMAIN = {
   id: 'product-domain',
-  regex: /ClosetFriend|closetfriend|entitySync|Sortaria|fact.?assertion|supporting|disputing/,
+  regex:
+    /\b(?:closetfriend|sortaria|entity[\s_-]?sync|fact[\s_-]?assertion)\b|(?:--|\brole\s*[:=]\s*['"]?)(?:supporting|disputing)\b/i,
   message:
     'Cascade is context-independent: describe the store on its own terms with a neutral example (e.g. USER/ITEM).',
 };
