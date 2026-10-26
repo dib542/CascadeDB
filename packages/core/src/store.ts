@@ -129,7 +129,11 @@ declare const entityStoreBrand: unique symbol;
 // the latest companion is conditioned. When the item's sk is statically a
 // version key, the parameter requires an un-constructible brand whose message
 // names the fix, so the call fails to type-check. A non-version sk is untouched.
-type VersionKeySk = VersionSortKey | VersionLatestSortKey;
+// Any sort key in the VERSION- family: the canonical padded key, the latest
+// companion, or any statically VERSION-prefixed literal/template a caller might
+// hand-write. A bare const or an inline literal widens to `string` and escapes
+// this type match — the runtime guard below is the backstop for those.
+type VersionKeySk = VersionSortKey | VersionLatestSortKey | `VERSION-${string}`;
 
 type RejectVersionedPut<Item extends Record<string, unknown>> = Item extends { sk: infer S }
   ? S extends VersionKeySk
@@ -200,11 +204,33 @@ function encodeTransactWriteArgs(args: TransactWriteArgs): TransactWriteArgs {
   return out;
 }
 
+// Runtime backstop for the type guard: a version sort key is `VERSION-latest`
+// or `VERSION-<digits>`. It is matched the same way whether the static type saw
+// it or not (bare const, widened literal, hand-built transactWrite item).
+function isVersionSortKey(sk: unknown): boolean {
+  return typeof sk === 'string' && /^VERSION-(?:latest|\d+)$/.test(sk);
+}
+
+// A version-key write is allowed only when it carries the versionedPutSpecs OCC
+// guard (`attribute_not_exists(pk)`), which is how the canonical and latest
+// puts are written. Anything else is a raw, unconditioned versioned write.
+function isOccGuarded(conditionExpression: string | undefined): boolean {
+  return (
+    typeof conditionExpression === 'string' &&
+    conditionExpression.includes('attribute_not_exists(pk)')
+  );
+}
+
+const RAW_VERSIONED_WRITE =
+  'a version sort key must be written via versionedPutSpecs, not a raw put/transactWrite';
+
 /**
  * Wrap an `EntityStoreDriver` into an `EntityStore`, applying the sparse-flag
  * boundary in one place: encode on every write (`put`, and each Put item and
  * update map inside `transactWrite`), decode on every read (`get`, `query`).
- * This is the only constructor of an `EntityStore`.
+ * `put` and `transactWrite` also reject a raw versioned write at runtime — the
+ * backstop for version keys the type guard cannot see — naming
+ * `versionedPutSpecs`. This is the only constructor of an `EntityStore`.
  */
 export function createEntityStore(driver: EntityStoreDriver): EntityStore {
   // Built at the driver's (unbranded) shape, then cast on: the brand is a
@@ -218,9 +244,19 @@ export function createEntityStore(driver: EntityStoreDriver): EntityStore {
       return row === null ? null : decodeSparseFlags(row);
     },
     async put(item) {
+      if (isVersionSortKey(item.sk)) {
+        throw new Error(`${RAW_VERSIONED_WRITE} (put sk=${JSON.stringify(item.sk)})`);
+      }
       await driver.put(encodeSparseFlags(item));
     },
     async transactWrite(args) {
+      for (const put of args.puts) {
+        if (isVersionSortKey(put.item.sk) && !isOccGuarded(put.conditionExpression)) {
+          throw new Error(
+            `${RAW_VERSIONED_WRITE} (transactWrite sk=${JSON.stringify(put.item.sk)})`,
+          );
+        }
+      }
       await driver.transactWrite(encodeTransactWriteArgs(args));
     },
     async query(args) {
