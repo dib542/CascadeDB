@@ -1,0 +1,125 @@
+// Single source of the deny-word lists and the shared scanning helpers that
+// every content check (product-domain, person/bot names, unpadded VERSION)
+// builds on. Keeping the lists here means one place to read or change them.
+//
+// This directory enumerates the banned terms as patterns, so the checks skip
+// `scripts/lint/` — otherwise the checker would flag its own rule definitions.
+// It is the only path excluded from the content scan; prose exceptions use the
+// inline allow markers below.
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+export const TOOLING_PREFIX = 'scripts/lint/';
+
+const TEXT_EXTENSIONS = [
+  '.md',
+  '.ts',
+  '.mts',
+  '.cts',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.json',
+  '.yml',
+  '.yaml',
+  '.txt',
+];
+
+/** Tracked text files, minus the lint tooling and the lockfile. */
+export function trackedTextFiles(extensions = TEXT_EXTENSIONS) {
+  const listed = execSync('git ls-files -z', { encoding: 'utf8' });
+  return listed
+    .split('\u0000')
+    .filter(Boolean)
+    .filter(
+      (file) =>
+        !file.startsWith(TOOLING_PREFIX) &&
+        file !== 'package-lock.json' &&
+        extensions.some((ext) => file.endsWith(ext)),
+    );
+}
+
+export function readText(path) {
+  return readFileSync(path, 'utf8');
+}
+
+// --- Rule 1: product-domain leak ------------------------------------------
+// Cascade is context-independent — no consumer's product domain names in the
+// store, its docs, or the PR text.
+export const PRODUCT_DOMAIN = {
+  id: 'product-domain',
+  regex: /ClosetFriend|closetfriend|entitySync|Sortaria|fact.?assertion|supporting|disputing/,
+  message:
+    'Cascade is context-independent: describe the store on its own terms with a neutral example (e.g. USER/ITEM).',
+};
+
+// A single prose block may name the example consumer. Mark it inline, with a
+// reason, between these HTML-comment markers (invisible in rendered Markdown):
+//   <!-- cascade-allow-start: product-domain — <reason> -->
+//   ...allowed prose...
+//   <!-- cascade-allow-end: product-domain -->
+const ALLOW_START = /<!--\s*cascade-allow-start:\s*product-domain\b.*-->/;
+const ALLOW_END = /<!--\s*cascade-allow-end:\s*product-domain\s*-->/;
+
+export function stripProductDomainAllowlist(content) {
+  let allowed = false;
+  return content
+    .split('\n')
+    .map((line) => {
+      if (ALLOW_START.test(line)) {
+        allowed = true;
+        return '';
+      }
+      if (ALLOW_END.test(line)) {
+        allowed = false;
+        return '';
+      }
+      return allowed ? '' : line;
+    })
+    .join('\n');
+}
+
+// Proof output and quoted past mistakes live in ```-fenced blocks in the PR
+// body; strip those before scanning the body so a demonstration of a caught
+// term is not itself flagged. Prose outside fences must stay clean.
+export function stripCodeFences(text) {
+  let inFence = false;
+  return text
+    .split('\n')
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        inFence = !inFence;
+        return '';
+      }
+      return inFence ? '' : line;
+    })
+    .join('\n');
+}
+
+/** Line-numbered matches of `regex` in `content`. */
+export function findLineMatches(content, regex) {
+  const scan = new RegExp(
+    regex.source,
+    regex.flags.includes('g') ? regex.flags : `${regex.flags}g`,
+  );
+  const hits = [];
+  content.split('\n').forEach((line, index) => {
+    scan.lastIndex = 0;
+    let match;
+    while ((match = scan.exec(line)) !== null) {
+      hits.push({ line: index + 1, match: match[0], text: line.trim() });
+      if (match.index === scan.lastIndex) scan.lastIndex += 1;
+    }
+  });
+  return hits;
+}
+
+/** Print failures for one rule and return true when any were found. */
+export function reportFailures(rule, failures) {
+  if (failures.length === 0) return false;
+  console.error(`\n✖ ${rule.id}: ${rule.message}`);
+  for (const failure of failures) {
+    console.error(`  ${failure.source}:${failure.line}  found "${failure.match}"`);
+  }
+  return true;
+}

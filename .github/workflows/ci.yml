@@ -32,6 +32,11 @@ jobs:
 
       - name: Lint
         run: npm run lint
+        env:
+          # On pull_request events these carry the PR title/body from the event
+          # payload so the content checks run over them too; empty otherwise.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
 
       - name: Typecheck
         run: npm run typecheck

@@ -1,6 +1,6 @@
 # Agent notes
 
-Product data lives in AWS first. Sortaria's local `.data` is a cache of that. GitHub holds code, not catalogues, JSON dumps, or GLBs. Apps fetch from that store when they run. They do not commit the dump. Scripts are TypeScript. If you do not know which of those a new thing belongs in, ask before anyone builds it.
+Product data lives in AWS first. A consumer's local `.data` is a cache of that. GitHub holds code, not catalogues, JSON dumps, or GLBs. Apps fetch from that store when they run. They do not commit the dump. Scripts are TypeScript. If you do not know which of those a new thing belongs in, ask before anyone builds it.
 
 ## Gates
 
@@ -42,4 +42,8 @@ Squash-merge only. The PR title (≤70 characters) becomes the squash subject �
 
 ## Consumers
 
+<!-- cascade-allow-start: product-domain — names the one example consumer that persists through this store -->
+
 Sortaria is a product that persists through this store. Its adapter and its entity types live in Sortaria, not here: `@cascade/core` stays generic, and Sortaria owns its own types and maps them onto the store contracts above. Sortaria's local `.data` is a cache of the AWS store described at the top of this file, not a second source of truth.
+
+<!-- cascade-allow-end: product-domain -->
