@@ -86,13 +86,86 @@ export function stripProductDomainAllowlist(content) {
 }
 
 // --- Rule 2: person / bot names -------------------------------------------
-// No person or bot names anywhere the project speaks for itself. Whole-word,
-// case-insensitive — so 'index' (which contains 'dex') is never flagged.
+// No person or bot names anywhere the project speaks for itself. Detection is
+// by token, not raw regex: each line is split on camelCase / snake_case /
+// kebab-case / punctuation boundaries, so a name glued into an identifier or
+// handle is caught — `dex_bot`, `GrokBot`, `RemyReview`, `@remy-bot`.
+//
+// `index` tokenizes to a single `index` token, never a name. `Dex` is the one
+// deliberate exception: a lone `dex` is a common abbreviation (as in
+// `const dex = index;`), so it is flagged only as a bot handle (`dex` followed
+// by `bot`, or the glued `dexbot`), never on its own.
 export const PERSON_NAMES = {
   id: 'person-names',
-  regex: /\b(?:David|Uhlmann|Remy|Dex|Grok)\b/i,
   message: "No person or bot names; say 'the reviewer' or 'the owner'.",
 };
+
+const PERSON_NAME_SET = new Set(['david', 'uhlmann', 'owen', 'remy', 'grok']);
+
+/** Split a line into case-preserving word tokens, breaking compound forms. */
+function tokenizeLine(line) {
+  const spaced = line
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+  return spaced.match(/[A-Za-z0-9]+/g) ?? [];
+}
+
+/** Person/bot name hits in `content`, line-numbered, with original casing. */
+export function findPersonNameHits(content) {
+  const hits = [];
+  content.split('\n').forEach((line, index) => {
+    const tokens = tokenizeLine(line);
+    tokens.forEach((token, i) => {
+      const lower = token.toLowerCase();
+      const next = (tokens[i + 1] ?? '').toLowerCase();
+      if (PERSON_NAME_SET.has(lower) || lower === 'dexbot' || (lower === 'dex' && next === 'bot')) {
+        hits.push({ line: index + 1, match: token });
+      }
+    });
+  });
+  return hits;
+}
+
+/**
+ * Blank out everything except `//` and `/* ... *`+`/` comment text, preserving
+ * line numbers. The names check uses this on code files so a plain identifier
+ * (`const dex = index;`) is never scanned — only comments and Markdown are.
+ */
+export function commentsOnly(content) {
+  const out = [];
+  let inBlock = false;
+  for (const line of content.split('\n')) {
+    let kept = '';
+    let i = 0;
+    while (i < line.length) {
+      if (inBlock) {
+        const end = line.indexOf('*/', i);
+        if (end === -1) {
+          kept += line.slice(i);
+          i = line.length;
+        } else {
+          kept += line.slice(i, end);
+          inBlock = false;
+          i = end + 2;
+        }
+      } else {
+        const lineComment = line.indexOf('//', i);
+        const blockComment = line.indexOf('/*', i);
+        if (lineComment !== -1 && (blockComment === -1 || lineComment < blockComment)) {
+          kept += ` ${line.slice(lineComment + 2)}`;
+          i = line.length;
+        } else if (blockComment !== -1) {
+          inBlock = true;
+          i = blockComment + 2;
+        } else {
+          i = line.length;
+        }
+      }
+    }
+    out.push(kept);
+  }
+  return out.join('\n');
+}
 
 // --- Rule 3: unpadded VERSION ---------------------------------------------
 // Version sort keys are 8-digit zero-padded so they order byte-wise. Reject a
