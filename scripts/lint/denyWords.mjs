@@ -79,6 +79,15 @@ export function stripProductDomainAllowlist(content) {
     .join('\n');
 }
 
+// --- Rule 2: person / bot names -------------------------------------------
+// No person or bot names anywhere the project speaks for itself. Whole-word,
+// case-insensitive — so 'index' (which contains 'dex') is never flagged.
+export const PERSON_NAMES = {
+  id: 'person-names',
+  regex: /\b(?:David|Uhlmann|Remy|Dex|Grok)\b/i,
+  message: "No person or bot names; say 'the reviewer' or 'the owner'.",
+};
+
 // Proof output and quoted past mistakes live in ```-fenced blocks in the PR
 // body; strip those before scanning the body so a demonstration of a caught
 // term is not itself flagged. Prose outside fences must stay clean.
