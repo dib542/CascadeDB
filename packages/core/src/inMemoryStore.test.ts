@@ -188,7 +188,8 @@ describe('InMemory entity store', () => {
 
   it('cancels the whole transaction when a parent condition check fails', async () => {
     const store = createInMemoryEntityStore();
-    const parent = { pk: 'USER-writer', sk: VERSION_LATEST_SK };
+    // A non-version parent key: `put` reserves version keys for versionedPutSpecs.
+    const parent = { pk: 'USER-writer', sk: 'PROFILE' };
     const childPut = { item: { pk: 'USER-writer--NOTE-1', sk: VERSION_LATEST_SK, data: {} } };
 
     await expect(

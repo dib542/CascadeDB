@@ -16,6 +16,7 @@ import type { DateString } from './primitives.js';
 import { decodeSparseFlags, encodeSparseFlags } from './sparseFlags.js';
 import type { EntityKey } from './types.js';
 import { VERSION_LATEST_SK, versionSortKey } from './version.js';
+import type { VersionLatestSortKey, VersionSortKey } from './version.js';
 
 export type EntityQuery = {
   pk: string;
@@ -123,6 +124,21 @@ export type EntityStoreDriver = {
 // factory and therefore through the sparse-flag boundary.
 declare const entityStoreBrand: unique symbol;
 
+// A raw `put` of a row whose sk is a version key is a mistake: versioned rows
+// must go through `versionedPutSpecs`, so the canonical write is guarded and
+// the latest companion is conditioned. When the item's sk is statically a
+// version key, the parameter requires an un-constructible brand whose message
+// names the fix, so the call fails to type-check. A non-version sk is untouched.
+type VersionKeySk = VersionSortKey | VersionLatestSortKey;
+
+type RejectVersionedPut<Item extends Record<string, unknown>> = Item extends { sk: infer S }
+  ? S extends VersionKeySk
+    ? Item & {
+        readonly __cascade_use_versionedPutSpecs: 'a version sort key must be written via versionedPutSpecs, not put';
+      }
+    : Item
+  : Item;
+
 /**
  * The store contract. Data is append-only: a versioned entity moves forward by
  * minting a new canonical `VERSION-{padded}` snapshot and replacing the
@@ -136,13 +152,13 @@ export type EntityStore = {
   readonly [entityStoreBrand]: true;
   get(key: EntityKey): Promise<Record<string, unknown> | null>;
   // Low-level upsert at one key: it replaces whatever is stored at `item.pk` /
-  // `item.sk`. This is NOT a versioned write. Route versioned data through
-  // `versionedPutSpecs` + `transactWrite`, so a canonical `VERSION-{padded}` snapshot
-  // is guarded against overwrite and a delete is a new version carrying
-  // `is_deleted` rather than an in-place edit. Reserve `put` for rows outside
-  // the versioned contract — e.g. an append-only row written once at a unique
-  // key.
-  put(item: Record<string, unknown>): Promise<void>;
+  // `item.sk`. This is NOT a versioned write — an sk that is statically a
+  // version key is a type error pointing at `versionedPutSpecs`, so a canonical
+  // `VERSION-{padded}` snapshot is guarded against overwrite and a delete is a
+  // new version carrying `is_deleted` rather than an in-place edit. Reserve
+  // `put` for rows outside the versioned contract — e.g. an append-only row
+  // written once at a unique key.
+  put<Item extends Record<string, unknown>>(item: RejectVersionedPut<Item>): Promise<void>;
   transactWrite(args: TransactWriteArgs): Promise<void>;
   query(args: EntityQuery): Promise<Array<Record<string, unknown>>>;
 };
@@ -192,8 +208,10 @@ function encodeTransactWriteArgs(args: TransactWriteArgs): TransactWriteArgs {
  */
 export function createEntityStore(driver: EntityStoreDriver): EntityStore {
   // Built at the driver's (unbranded) shape, then cast on: the brand is a
-  // compile-time phantom with no runtime value, so it is asserted here rather
-  // than assigned. This is the only place that assertion is made.
+  // compile-time phantom with no runtime value, and `put` carries the extra
+  // version-key guard only on the public type, so the assertion goes through
+  // `unknown`. This is the only place that assertion is made; the runtime shape
+  // is identical.
   const store: EntityStoreDriver = {
     async get(key) {
       const row = await driver.get(key);
@@ -210,7 +228,7 @@ export function createEntityStore(driver: EntityStoreDriver): EntityStore {
       return rows.map((row) => decodeSparseFlags(row));
     },
   };
-  return store as EntityStore;
+  return store as unknown as EntityStore;
 }
 
 /**
