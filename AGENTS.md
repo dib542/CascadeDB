@@ -23,9 +23,9 @@ Each review rule below has a check that runs in the gates above (and so in the C
 | --- | --- |
 | No product-domain names; describe the store on its own terms | `npm run lint` → product-domain check over tracked files and, in CI, the PR title and body |
 | No person or bot names; say "the reviewer" or "the owner" | `npm run lint` → names check over files, the PR title/body, and the PR's own commit range; plus a commit-msg hook |
-| Version sort keys are 8-digit padded (`padVersion`) | `npm run lint` → unpadded-version check over Markdown and source comments |
+| Version sort keys are 8-digit padded (`padVersion`) | `npm run lint` → unpadded-version check over whole `.md` and `.ts` files, and, in CI, the PR title and body |
 | Every driver honours the transaction and sparse-flag contract | `npm run test` → the `runDriverContract` suite |
-| No unconditioned versioned write through raw `put` | `npm run typecheck` → `put` rejects a version-key sk and points at `versionedPutSpecs` |
+| No unconditioned versioned write through raw `put` | `npm run typecheck` → `put` rejects a version-key sk and points at `versionedPutSpecs`; plus a `createEntityStore` runtime guard (`npm run test`) that rejects a raw version-key write in `put` / `transactWrite` |
 | Join keys name each side's padded version; the role lives in data | `npm run typecheck` → `JoinSortKey` / `JoinPartitionKey` |
 
 ## Commits
