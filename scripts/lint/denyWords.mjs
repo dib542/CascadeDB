@@ -88,6 +88,18 @@ export const PERSON_NAMES = {
   message: "No person or bot names; say 'the reviewer' or 'the owner'.",
 };
 
+// --- Rule 3: unpadded VERSION ---------------------------------------------
+// Version sort keys are 8-digit zero-padded so they order byte-wise. Reject a
+// bare `VERSION-{n}` / `VERSION-{n+1}` / `VERSION-N` / short-digit form in docs
+// and source comments. `VERSION-{padded}`, `VERSION-00000002` (eight digits),
+// and `VERSION-latest` all pass.
+export const UNPADDED_VERSION = {
+  id: 'unpadded-version',
+  regex: /VERSION-(?:\{n\}|\{n\+1\}|N\b|\d{1,7}\b)/,
+  message:
+    'versions are 8-digit padded (padVersion / VERSION_SK_PAD_WIDTH): write VERSION-00000002 or VERSION-{padded}.',
+};
+
 // Proof output and quoted past mistakes live in ```-fenced blocks in the PR
 // body; strip those before scanning the body so a demonstration of a caught
 // term is not itself flagged. Prose outside fences must stay clean.

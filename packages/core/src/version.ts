@@ -2,9 +2,9 @@ import type { EntityKey } from './types.js';
 
 /**
  * Versioned rows key on zero-padded version numbers because DynamoDB sorts
- * string sort keys byte-wise (UTF-8). Without padding `VERSION-10` would sort
- * before `VERSION-2`, because at the first differing byte '1' (0x31) < '2'
- * (0x32). Padding makes lexical order match numeric order.
+ * string sort keys byte-wise (UTF-8). Without padding, a key ending in version
+ * `10` would sort before one ending in `2`, because at the first differing byte
+ * '1' (0x31) < '2' (0x32). Padding makes lexical order match numeric order.
  *
  * The canonical sort key pads (`VERSION-{padded}`); the latest companion stays
  * the literal `VERSION-latest` and sorts after every padded canonical because

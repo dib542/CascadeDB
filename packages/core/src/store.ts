@@ -127,7 +127,7 @@ declare const entityStoreBrand: unique symbol;
  * The store contract. Data is append-only: a versioned entity moves forward by
  * minting a new canonical `VERSION-{padded}` snapshot and replacing the
  * `VERSION-latest` companion pointer — never by rewriting an existing
- * `VERSION-N` payload (see `versionedPutSpecs`). A `put` or `transactWrite` of a
+ * `VERSION-{padded}` payload (see `versionedPutSpecs`). A `put` or `transactWrite` of a
  * new latest companion is a pointer replacement carrying the newest snapshot,
  * not an in-place edit of any prior version. Do not read this API as "upsert
  * the current row".
@@ -137,7 +137,7 @@ export type EntityStore = {
   get(key: EntityKey): Promise<Record<string, unknown> | null>;
   // Low-level upsert at one key: it replaces whatever is stored at `item.pk` /
   // `item.sk`. This is NOT a versioned write. Route versioned data through
-  // `versionedPutSpecs` + `transactWrite`, so a canonical `VERSION-N` snapshot
+  // `versionedPutSpecs` + `transactWrite`, so a canonical `VERSION-{padded}` snapshot
   // is guarded against overwrite and a delete is a new version carrying
   // `is_deleted` rather than an in-place edit. Reserve `put` for rows outside
   // the versioned contract — e.g. an append-only row written once at a unique

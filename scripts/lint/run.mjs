@@ -5,9 +5,10 @@
 // the commit messages of the PR's own range (PR_BASE_SHA..PR_HEAD_SHA) — never
 // main history.
 import { execSync } from 'node:child_process';
-import { PERSON_NAMES, PRODUCT_DOMAIN, reportFailures } from './denyWords.mjs';
+import { PERSON_NAMES, PRODUCT_DOMAIN, UNPADDED_VERSION, reportFailures } from './denyWords.mjs';
 import { collectProductDomainFailures } from './checkProductDomain.mjs';
 import { collectPersonNameFailures } from './checkPersonNames.mjs';
+import { collectUnpaddedVersionFailures } from './checkUnpaddedVersion.mjs';
 
 const prTitle = process.env.PR_TITLE;
 const prBody = process.env.PR_BODY;
@@ -37,6 +38,7 @@ failed =
     PERSON_NAMES,
     collectPersonNameFailures({ prTitle, prBody, commitMessages: commitMessagesInRange() }),
   ) || failed;
+failed = reportFailures(UNPADDED_VERSION, collectUnpaddedVersionFailures({})) || failed;
 
 if (failed) {
   console.error('\nContent checks failed.');
