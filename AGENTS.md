@@ -15,6 +15,19 @@ Run from the repo root. CI runs the same sequence.
 
 Fix with `npm run format` and `npm run lint:fix`. Node `>=24 <25`, npm `>=11 <12`.
 
+## Enforcement
+
+Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The deny-word lists live in one source file, `scripts/lint/denyWords.mjs`.
+
+| Rule | Enforced by |
+| --- | --- |
+| No product-domain names; describe the store on its own terms | `npm run lint` → product-domain check over tracked files and, in CI, the PR title and body |
+| No person or bot names; say "the reviewer" or "the owner" | `npm run lint` → names check over files, the PR title/body, and the PR's own commit range; plus a commit-msg hook |
+| Version sort keys are 8-digit padded (`padVersion`) | `npm run lint` → unpadded-version check over Markdown and source comments |
+| Every driver honours the transaction and sparse-flag contract | `npm run test` → the `runDriverContract` suite |
+| No unconditioned versioned write through raw `put` | `npm run typecheck` → `put` rejects a version-key sk and points at `versionedPutSpecs` |
+| Join keys name each side's padded version; the role lives in data | `npm run typecheck` → `JoinSortKey` / `JoinPartitionKey` |
+
 ## Commits
 
 Conventional commits only: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
