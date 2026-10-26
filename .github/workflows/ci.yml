@@ -2,6 +2,9 @@ name: CI
 
 on:
   pull_request:
+    # Include `edited` so the PR-text checks re-run when the title or body
+    # changes, not only on a new push.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches:
       - main
