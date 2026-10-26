@@ -91,16 +91,17 @@ export function stripProductDomainAllowlist(content) {
 // kebab-case / punctuation boundaries, so a name glued into an identifier or
 // handle is caught — `dex_bot`, `GrokBot`, `RemyReview`, `@remy-bot`.
 //
-// `index` tokenizes to a single `index` token, never a name. `Dex` is the one
-// deliberate exception: a lone `dex` is a common abbreviation (as in
-// `const dex = index;`), so it is flagged only as a bot handle (`dex` followed
-// by `bot`, or the glued `dexbot`), never on its own.
+// `index` tokenizes to a single `index` token, never a name. `dex` is a name
+// like any other and is flagged on its own in Markdown, PR text, and commit
+// messages. It is a common code abbreviation too (`const dex = index;`), but
+// that false positive is handled by the comments-only scan of code files, not
+// by exempting the token — so the name is never missed in prose.
 export const PERSON_NAMES = {
   id: 'person-names',
   message: "No person or bot names; say 'the reviewer' or 'the owner'.",
 };
 
-const PERSON_NAME_SET = new Set(['david', 'uhlmann', 'owen', 'remy', 'grok']);
+const PERSON_NAME_SET = new Set(['david', 'uhlmann', 'owen', 'remy', 'grok', 'dex']);
 
 /** Split a line into case-preserving word tokens, breaking compound forms. */
 function tokenizeLine(line) {
@@ -115,10 +116,9 @@ export function findPersonNameHits(content) {
   const hits = [];
   content.split('\n').forEach((line, index) => {
     const tokens = tokenizeLine(line);
-    tokens.forEach((token, i) => {
+    tokens.forEach((token) => {
       const lower = token.toLowerCase();
-      const next = (tokens[i + 1] ?? '').toLowerCase();
-      if (PERSON_NAME_SET.has(lower) || lower === 'dexbot' || (lower === 'dex' && next === 'bot')) {
+      if (PERSON_NAME_SET.has(lower) || lower === 'dexbot') {
         hits.push({ line: index + 1, match: token });
       }
     });
