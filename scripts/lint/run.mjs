@@ -38,7 +38,8 @@ failed =
     PERSON_NAMES,
     collectPersonNameFailures({ prTitle, prBody, commitMessages: commitMessagesInRange() }),
   ) || failed;
-failed = reportFailures(UNPADDED_VERSION, collectUnpaddedVersionFailures({})) || failed;
+failed =
+  reportFailures(UNPADDED_VERSION, collectUnpaddedVersionFailures({ prTitle, prBody })) || failed;
 
 if (failed) {
   console.error('\nContent checks failed.');

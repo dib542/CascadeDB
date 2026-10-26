@@ -168,13 +168,16 @@ export function commentsOnly(content) {
 }
 
 // --- Rule 3: unpadded VERSION ---------------------------------------------
-// Version sort keys are 8-digit zero-padded so they order byte-wise. Reject a
-// bare `VERSION-{n}` / `VERSION-{n+1}` / `VERSION-N` / short-digit form in docs
-// and source comments. `VERSION-{padded}`, `VERSION-00000002` (eight digits),
-// and `VERSION-latest` all pass.
+// Version sort keys are 8-digit zero-padded so they order byte-wise. Reject,
+// case-insensitively, any `VERSION-` followed by something that is not the
+// `{padded}` placeholder, `latest`, or exactly eight digits — so every brace
+// placeholder (`{N}`, `{n + 1}`, `{ n }`, `{version}`), a lone letter
+// (`VERSION-n`), spaced variants, and any other digit run are caught. A
+// `VERSION-${...}` template reference in code starts with `$` and is not
+// matched.
 export const UNPADDED_VERSION = {
   id: 'unpadded-version',
-  regex: /VERSION-(?:\{n\}|\{n\+1\}|N\b|\d{1,7}\b)/,
+  regex: /VERSION-(?!\{padded\}|latest\b|\d{8}\b)(?:\{[^}]*\}|[A-Za-z]\b|\d+\b)/i,
   message:
     'versions are 8-digit padded (padVersion / VERSION_SK_PAD_WIDTH): write VERSION-00000002 or VERSION-{padded}.',
 };

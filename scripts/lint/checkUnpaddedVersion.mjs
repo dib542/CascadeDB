@@ -11,12 +11,22 @@ import {
 
 const EXTENSIONS = ['.md', '.ts', '.mts', '.cts'];
 
-export function collectUnpaddedVersionFailures({ paths } = {}) {
+export function collectUnpaddedVersionFailures({ paths, prTitle, prBody } = {}) {
   const failures = [];
   const files = paths && paths.length > 0 ? paths : trackedTextFiles(EXTENSIONS);
   for (const file of files) {
     for (const hit of findLineMatches(readText(file), UNPADDED_VERSION.regex)) {
       failures.push({ source: file, ...hit });
+    }
+  }
+  if (prTitle) {
+    for (const hit of findLineMatches(prTitle, UNPADDED_VERSION.regex)) {
+      failures.push({ source: 'PR title', ...hit });
+    }
+  }
+  if (prBody) {
+    for (const hit of findLineMatches(prBody, UNPADDED_VERSION.regex)) {
+      failures.push({ source: 'PR body', ...hit });
     }
   }
   return failures;
