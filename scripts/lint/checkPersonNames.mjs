@@ -7,7 +7,6 @@ import {
   findLineMatches,
   readText,
   reportFailures,
-  stripCodeFences,
   trackedTextFiles,
 } from './denyWords.mjs';
 
@@ -25,7 +24,8 @@ export function collectPersonNameFailures({ paths, prTitle, prBody, commitMessag
     }
   }
   if (prBody) {
-    for (const hit of findLineMatches(stripCodeFences(prBody), PERSON_NAMES.regex)) {
+    // Fenced and inline code are scanned too — no exemption.
+    for (const hit of findLineMatches(prBody, PERSON_NAMES.regex)) {
       failures.push({ source: 'PR body', ...hit });
     }
   }

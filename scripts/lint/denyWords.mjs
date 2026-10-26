@@ -100,22 +100,9 @@ export const UNPADDED_VERSION = {
     'versions are 8-digit padded (padVersion / VERSION_SK_PAD_WIDTH): write VERSION-00000002 or VERSION-{padded}.',
 };
 
-// Proof output and quoted past mistakes live in ```-fenced blocks in the PR
-// body; strip those before scanning the body so a demonstration of a caught
-// term is not itself flagged. Prose outside fences must stay clean.
-export function stripCodeFences(text) {
-  let inFence = false;
-  return text
-    .split('\n')
-    .map((line) => {
-      if (/^\s*```/.test(line)) {
-        inFence = !inFence;
-        return '';
-      }
-      return inFence ? '' : line;
-    })
-    .join('\n');
-}
+// Fenced (``` or ~~~) and inline code are NOT exempt: the content scans read
+// every line, so a banned term cannot hide in a code block. The only exception
+// is the single allowlisted prose block above (the AGENTS Consumers section).
 
 /** Line-numbered matches of `regex` in `content`. */
 export function findLineMatches(content, regex) {

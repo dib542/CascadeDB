@@ -6,7 +6,6 @@ import {
   findLineMatches,
   readText,
   reportFailures,
-  stripCodeFences,
   stripProductDomainAllowlist,
   trackedTextFiles,
 } from './denyWords.mjs';
@@ -26,7 +25,8 @@ export function collectProductDomainFailures({ paths, prTitle, prBody } = {}) {
     }
   }
   if (prBody) {
-    for (const hit of findLineMatches(stripCodeFences(prBody), PRODUCT_DOMAIN.regex)) {
+    // Fenced and inline code are scanned too — no exemption.
+    for (const hit of findLineMatches(prBody, PRODUCT_DOMAIN.regex)) {
       failures.push({ source: 'PR body', ...hit });
     }
   }
