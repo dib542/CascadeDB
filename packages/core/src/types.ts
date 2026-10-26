@@ -1,5 +1,5 @@
 import type { DateString, UUIDv4 } from './primitives.js';
-import type { VersionLatestSortKey, VersionSortKey } from './version.js';
+import type { PaddedNumberString, VersionLatestSortKey, VersionSortKey } from './version.js';
 
 /** The composite primary key every row is addressed by. */
 export type EntityKey = {
@@ -59,15 +59,33 @@ export type VersionedEntityRow<T extends string, TPayload> = EntityRow<T> & {
 };
 
 /**
+ * A join sort key names each side it links and ends at a padded version —
+ * `…--VERSION-{padded}` — with nothing after it. There is no role suffix: a
+ * role (or any join detail) lives in `data`, and the type rejects a trailing
+ * `--role`, so a versioned pair can hold only one join row. It also rejects an
+ * unversioned key. The padded tail reuses `PaddedNumberString`, so only a
+ * `padVersion` result satisfies it.
+ */
+export type JoinSortKey = `${string}--VERSION-${PaddedNumberString}`;
+
+/**
+ * A join partition key names a parent version's collection: the same versioned
+ * chain plus one trailing collection label — `…--VERSION-{padded}--LABEL` (for
+ * example `USER-{id}--OUTFIT-{id}--VERSION-{padded}--ITEM`).
+ */
+export type JoinPartitionKey = `${string}--VERSION-${PaddedNumberString}--${string}`;
+
+/**
  * A join row links two entity VERSIONS, never bare (unversioned) entities, and
  * there is exactly one join row per versioned pair. Its key names the padded
- * version of each side it links, so a link between one pair of versions can
- * never land in another pair's slot. The nature of the join — a role, a weight,
- * any detail — lives in `data`, never as a key suffix (a suffix would let one
- * pair hold two contradictory rows). Because versions are append-only, a new
- * version of either side gets its own join rows; a reader takes only the joins
- * of the version it is reading (normally the latest) and never unions links
- * across versions.
+ * version of each side it links (`JoinSortKey` / `JoinPartitionKey` enforce the
+ * shape), so a link between one pair of versions can never land in another
+ * pair's slot. The nature of the join — a role, a weight, any detail — lives in
+ * `data`, never as a key suffix (a suffix would let one pair hold two
+ * contradictory rows). Because versions are append-only, a new version of
+ * either side gets its own join rows; a reader takes only the joins of the
+ * version it is reading (normally the latest) and never unions links across
+ * versions.
  *
  * A single written row, with no `VERSION-latest` companion: unlike a versioned
  * entity, nothing here points a reader at "the current version's" joins — the
@@ -79,8 +97,10 @@ export type VersionedEntityRow<T extends string, TPayload> = EntityRow<T> & {
  * the linked (id, version) pairs and any join detail.
  */
 export type JoinEntityRow<T extends string, TPayload> = EntityRow<T> & {
-  pk_reverse?: string;
-  sk_reverse?: string;
+  pk: JoinPartitionKey;
+  sk: JoinSortKey;
+  pk_reverse?: JoinPartitionKey;
+  sk_reverse?: JoinSortKey;
   data: TPayload;
 };
 
