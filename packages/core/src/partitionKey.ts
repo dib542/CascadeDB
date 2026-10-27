@@ -1,4 +1,4 @@
-import { isUuidv7 } from './uuid.js';
+import { isUuidv7 } from './uuid.ts';
 
 /**
  * Writer-owned cascading partition keys.

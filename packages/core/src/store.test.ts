@@ -4,10 +4,10 @@ import {
   createEntityStore,
   type EntityStore,
   versionedPutSpecs,
-} from './store.js';
-import { createInMemoryStoreDriver } from './inMemoryStore.js';
-import { nowDateString } from './primitives.js';
-import { VERSION_LATEST_SK, versionSortKey } from './version.js';
+} from './store.ts';
+import { createInMemoryStoreDriver } from './inMemoryStore.ts';
+import { nowDateString } from './primitives.ts';
+import { VERSION_LATEST_SK, versionSortKey } from './version.ts';
 
 describe('buildUpdateExpression', () => {
   it('is a pure translator: it does not encode sparse flags', () => {

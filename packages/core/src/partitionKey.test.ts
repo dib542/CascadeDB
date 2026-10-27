@@ -5,8 +5,8 @@ import {
   labeledSegment,
   partitionKeyRoot,
   partitionKeyTail,
-} from './partitionKey.js';
-import { uuidv7 } from './uuid.js';
+} from './partitionKey.ts';
+import { uuidv7 } from './uuid.ts';
 
 describe('cascading partition keys', () => {
   it('joins labeled segments with the -- separator', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { datableFirstWrite, datableNextWrite } from './baseFields.js';
-import { nowDateString } from './primitives.js';
-import { uuidv4 } from './uuid.js';
+import { datableFirstWrite, datableNextWrite } from './baseFields.ts';
+import { nowDateString } from './primitives.ts';
+import { uuidv4 } from './uuid.ts';
 
 describe('datable base fields', () => {
   it('stamps date_created === date_updated on a first write', () => {

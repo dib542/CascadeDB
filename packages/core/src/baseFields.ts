@@ -1,4 +1,4 @@
-import type { DateString, UUIDv4 } from './primitives.js';
+import type { DateString, UUIDv4 } from './primitives.ts';
 
 /**
  * Base payload contracts — the fields every entity `data` carries, independent
