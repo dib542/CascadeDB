@@ -14,7 +14,7 @@ import {
   createEntityStore,
   ParentMissingError,
   type EntityStoreDriver,
-} from './store.js';
+} from './store.ts';
 
 export function runDriverContract(makeDriver: () => EntityStoreDriver): void {
   describe('EntityStoreDriver contract', () => {

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createInMemoryEntityStore } from './inMemoryStore.js';
-import { nowDateString } from './primitives.js';
-import { versionedPutSpecs } from './store.js';
-import { VERSION_LATEST_SK, padVersion, versionSortKey, versionedKeys } from './version.js';
+import { createInMemoryEntityStore } from './inMemoryStore.ts';
+import { nowDateString } from './primitives.ts';
+import { versionedPutSpecs } from './store.ts';
+import { VERSION_LATEST_SK, padVersion, versionSortKey, versionedKeys } from './version.ts';
 
 describe('raw writes of a version sort key are rejected', () => {
   it('keeps behaviour for a non-version row', async () => {

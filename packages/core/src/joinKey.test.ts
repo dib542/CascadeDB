@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { JoinPartitionKey, JoinSortKey } from './types.js';
-import { padVersion } from './version.js';
+import type { JoinPartitionKey, JoinSortKey } from './types.ts';
+import { padVersion } from './version.ts';
 
 describe('JoinSortKey names each side version with no role suffix', () => {
   it('accepts a versioned join key and partition key', () => {
