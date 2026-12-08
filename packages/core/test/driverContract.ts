@@ -1,11 +1,11 @@
 /**
- * The behaviour every `EntityStoreDriver` must honour, as a reusable vitest
- * suite. Call `runDriverContract` from a test with a factory that returns a
- * fresh driver; the in-memory driver runs it today, and a DynamoDB-backed
- * driver can run the same suite to prove it matches.
+ * The behaviour the in-memory `EntityStoreDriver` must honour, as a reusable
+ * vitest suite. Call `runDriverContract` from a test with a factory that
+ * returns a fresh driver; the in-memory driver runs it.
  *
- * It is not collected on its own (it is not a `*.test.ts`); a test file imports
- * it and calls it.
+ * This is internal test support: it is not a `*.test.ts` (so it is not
+ * collected on its own) and it is not on the package exports map. A test file
+ * imports it and calls it.
  */
 import { describe, expect, it } from 'vitest';
 import {
