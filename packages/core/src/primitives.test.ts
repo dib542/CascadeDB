@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nowDateString } from './primitives.js';
+import { nowDateString } from './primitives.ts';
 
 describe('nowDateString', () => {
   it('emits an ISO-8601 millisecond timestamp ending in Z', () => {

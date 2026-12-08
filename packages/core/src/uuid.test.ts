@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isUuidv4, isUuidv7, mintFirstWriteId, uuidv4, uuidv7 } from './uuid.js';
+import { isUuidv4, isUuidv7, mintFirstWriteId, uuidv4, uuidv7 } from './uuid.ts';
 
 describe('uuid', () => {
   it('mints time-sortable UUIDv7 entity ids', () => {

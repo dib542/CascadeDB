@@ -6,7 +6,7 @@ import {
   VERSION_SK_PAD_WIDTH,
   versionedKeys,
   versionSortKey,
-} from './version.js';
+} from './version.ts';
 
 describe('padVersion', () => {
   it('left-pads to the configured width so versions sort lexicographically', () => {

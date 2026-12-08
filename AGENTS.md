@@ -17,7 +17,7 @@ Fix with `npm run format` and `npm run lint:fix`. Node `>=24 <25`, npm `>=11 <12
 
 ## Enforcement
 
-Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The deny-word lists live in one source file, `scripts/lint/denyWords.mjs`.
+Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The checks live in `scripts/`; the deny-word lists live in one source file, `scripts/lint/denyWords.mjs`.
 
 | Rule | Enforced by |
 | --- | --- |
@@ -27,6 +27,7 @@ Each review rule below has a check that runs in the gates above (and so in the C
 | Every driver honours the transaction and sparse-flag contract | `npm run test` → the `runDriverContract` suite |
 | No unconditioned versioned write through raw `put` | `npm run typecheck` → `put` rejects a version-key sk and points at `versionedPutSpecs`; plus a `createEntityStore` runtime guard (`npm run test`) that rejects a raw version-key write in `put` / `transactWrite` |
 | Join keys name each side's padded version; the role lives in data | `npm run typecheck` → `JoinSortKey` / `JoinPartitionKey` |
+| Relative imports name the file on disk — no `.js` specifier that resolves to a `.ts` sibling (Node 24 strips types; it does not rewrite extensions) | `npm run lint` → `scripts/check-ts-imports.ts` over tracked source, tests, and scripts |
 
 ## Commits
 

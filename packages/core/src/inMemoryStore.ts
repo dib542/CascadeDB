@@ -15,7 +15,7 @@
  * returned reference — the one behaviour a `Map` would otherwise leak that a
  * real store never does.
  */
-import { encodeSparseFlags } from './sparseFlags.js';
+import { encodeSparseFlags } from './sparseFlags.ts';
 import {
   ConditionalPutFailedError,
   createEntityStore,
@@ -25,8 +25,8 @@ import {
   type EntityStoreDriver,
   type PutSpec,
   type TransactWriteArgs,
-} from './store.js';
-import type { EntityKey } from './types.js';
+} from './store.ts';
+import type { EntityKey } from './types.ts';
 
 function keyOf(item: Record<string, unknown>): string {
   return `${String(item.pk)}\u0000${String(item.sk)}`;

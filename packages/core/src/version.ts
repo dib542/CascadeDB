@@ -1,4 +1,4 @@
-import type { EntityKey } from './types.js';
+import type { EntityKey } from './types.ts';
 
 /**
  * Versioned rows key on zero-padded version numbers because DynamoDB sorts
