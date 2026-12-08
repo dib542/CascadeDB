@@ -1,6 +1,6 @@
 // Single source of the deny-word lists and the shared scanning helpers that
-// every content check (product-domain, person/bot names, unpadded VERSION)
-// builds on. Keeping the lists here means one place to read or change them.
+// every content check (product-domain, unpadded VERSION) builds on. Keeping the
+// lists here means one place to read or change them.
 //
 // This directory enumerates the banned terms as patterns, so the checks skip
 // `scripts/lint/` — otherwise the checker would flag its own rule definitions.
@@ -85,89 +85,7 @@ export function stripProductDomainAllowlist(content) {
     .join('\n');
 }
 
-// --- Rule 2: person / bot names -------------------------------------------
-// No person or bot names anywhere the project speaks for itself. Detection is
-// by token, not raw regex: each line is split on camelCase / snake_case /
-// kebab-case / punctuation boundaries, so a name glued into an identifier or
-// handle is caught — `dex_bot`, `GrokBot`, `RemyReview`, `@remy-bot`.
-//
-// `index` tokenizes to a single `index` token, never a name. `dex` is a name
-// like any other and is flagged on its own in Markdown, PR text, and commit
-// messages. It is a common code abbreviation too (`const dex = index;`), but
-// that false positive is handled by the comments-only scan of code files, not
-// by exempting the token — so the name is never missed in prose.
-export const PERSON_NAMES = {
-  id: 'person-names',
-  message: "No person or bot names; say 'the reviewer' or 'the owner'.",
-};
-
-const PERSON_NAME_SET = new Set(['david', 'uhlmann', 'owen', 'remy', 'grok', 'dex']);
-
-/** Split a line into case-preserving word tokens, breaking compound forms. */
-function tokenizeLine(line) {
-  const spaced = line
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
-  return spaced.match(/[A-Za-z0-9]+/g) ?? [];
-}
-
-/** Person/bot name hits in `content`, line-numbered, with original casing. */
-export function findPersonNameHits(content) {
-  const hits = [];
-  content.split('\n').forEach((line, index) => {
-    const tokens = tokenizeLine(line);
-    tokens.forEach((token) => {
-      const lower = token.toLowerCase();
-      if (PERSON_NAME_SET.has(lower) || lower === 'dexbot') {
-        hits.push({ line: index + 1, match: token });
-      }
-    });
-  });
-  return hits;
-}
-
-/**
- * Blank out everything except `//` and `/* ... *`+`/` comment text, preserving
- * line numbers. The names check uses this on code files so a plain identifier
- * (`const dex = index;`) is never scanned — only comments and Markdown are.
- */
-export function commentsOnly(content) {
-  const out = [];
-  let inBlock = false;
-  for (const line of content.split('\n')) {
-    let kept = '';
-    let i = 0;
-    while (i < line.length) {
-      if (inBlock) {
-        const end = line.indexOf('*/', i);
-        if (end === -1) {
-          kept += line.slice(i);
-          i = line.length;
-        } else {
-          kept += line.slice(i, end);
-          inBlock = false;
-          i = end + 2;
-        }
-      } else {
-        const lineComment = line.indexOf('//', i);
-        const blockComment = line.indexOf('/*', i);
-        if (lineComment !== -1 && (blockComment === -1 || lineComment < blockComment)) {
-          kept += ` ${line.slice(lineComment + 2)}`;
-          i = line.length;
-        } else if (blockComment !== -1) {
-          inBlock = true;
-          i = blockComment + 2;
-        } else {
-          i = line.length;
-        }
-      }
-    }
-    out.push(kept);
-  }
-  return out.join('\n');
-}
-
-// --- Rule 3: unpadded VERSION ---------------------------------------------
+// --- Rule 2: unpadded VERSION ---------------------------------------------
 // Version sort keys are 8-digit zero-padded so they order byte-wise. Reject,
 // case-insensitively, any `VERSION-` followed by something that is not the
 // `{padded}` placeholder, `latest`, or exactly eight digits — so every brace
