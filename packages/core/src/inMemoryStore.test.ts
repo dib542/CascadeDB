@@ -188,8 +188,10 @@ describe('InMemory entity store', () => {
 
   it('cancels the whole transaction when a parent condition check fails', async () => {
     const store = createInMemoryEntityStore();
-    const parent = { pk: 'USER-writer', sk: VERSION_LATEST_SK };
-    const childPut = { item: { pk: 'USER-writer--NOTE-1', sk: VERSION_LATEST_SK, data: {} } };
+    // Non-version keys: version keys are reserved for versionedPutSpecs, which
+    // the runtime guard enforces for a raw put / transactWrite.
+    const parent = { pk: 'USER-writer', sk: 'PROFILE' };
+    const childPut = { item: { pk: 'USER-writer--NOTE-1', sk: 'DATA', data: {} } };
 
     await expect(
       store.transactWrite({ puts: [childPut], conditionChecks: [parent] }),

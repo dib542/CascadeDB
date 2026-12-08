@@ -19,22 +19,22 @@ Product name: **Cascade**. It provides writer-owned cascading partition keys, se
 
 The store keeps history. A row's payload is never edited in place — reading `put` / `transactWrite` as "upsert the current row" is the mistake the API is shaped to prevent.
 
-- **A canonical `VERSION-N` snapshot is written once.** `versionedPutSpecs` guards it with `attribute_not_exists(pk)`, so a second write at the same version is rejected (`ConditionalPutFailedError`), never an overwrite.
-- **`VERSION-latest` is a companion pointer, not the row of record.** Each write replaces it with a full copy of the newest snapshot. Replacing the pointer is not an in-place edit of any prior `VERSION-N`.
+- **A canonical `VERSION-{padded}` snapshot is written once.** `versionedPutSpecs` guards it with `attribute_not_exists(pk)`, so a second write at the same version is rejected (`ConditionalPutFailedError`), never an overwrite.
+- **`VERSION-latest` is a companion pointer, not the row of record.** Each write replaces it with a full copy of the newest snapshot. Replacing the pointer is not an in-place edit of any prior `VERSION-{padded}`.
 - **`VERSION-latest` never moves backwards.** A write conditions the companion put on the latest it read: the put lands only if the pointer is absent or still unchanged since that read. So latest advances to the version being written, a concurrent or stale writer that holds an older read is rejected, and the pointer can never be sent back to an older snapshot. `versionedPutSpecs` builds this guard.
 - **`put` is a low-level key upsert.** It replaces whatever is at a `pk`/`sk`. Reserve it for rows outside the versioned contract; route versioned data through `versionedPutSpecs` + `transactWrite`.
 
 Patterns:
 
 - **Append-only log / event rows.** Key each on a fresh server-minted UUIDv7 (e.g. `USER-{user_id}--EVENT-{event_id}`) and write it once. There is no `VERSION-latest`; a new fact is a new row, never a rewrite of an existing one.
-- **A mutable entity.** It moves only by minting `VERSION-{n+1}` and replacing `VERSION-latest` in one `transactWrite` (via `versionedPutSpecs`). The `VERSION-1 … VERSION-N` snapshots remain exactly as written.
+- **A mutable entity.** It moves only by minting the next `VERSION-{padded}` and replacing `VERSION-latest` in one `transactWrite` (via `versionedPutSpecs`). The earlier `VERSION-{padded}` snapshots remain exactly as written.
 - **Delete.** Mint a new version carrying `is_deleted` (a tombstone snapshot); it becomes the new `VERSION-latest`. A consumer then treats the entity as gone and refuses further versions. Deletion is itself a new version, never an in-place payload edit.
 
 The one in-place mutation is the aggregate-counter row (`AggregateEntityRow`), moved by atomic `ADD` through `transactWrite` `updates`. That moves counters, never an entity's payload or its version history.
 
 ## Relations and indexes
 
-The table answers two questions: one entity by identity, and its versions. The table partition key is the entity's instance identity; the table sort key is `VERSION-{n}` / `VERSION-latest`. Relations never go in the table sort key — they are served by secondary indexes. `@cascade/core` ships no indexes; it prescribes the shapes a consumer builds.
+The table answers two questions: one entity by identity, and its versions. The table partition key is the entity's instance identity; the table sort key is `VERSION-{padded}` / `VERSION-latest`. Relations never go in the table sort key — they are served by secondary indexes. `@cascade/core` ships no indexes; it prescribes the shapes a consumer builds.
 
 ### List the children of a parent
 
