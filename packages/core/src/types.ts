@@ -1,5 +1,5 @@
-import type { DateString, UUIDv4 } from './primitives.js';
-import type { VersionLatestSortKey, VersionSortKey } from './version.js';
+import type { DateString, UUIDv4 } from './primitives.ts';
+import type { VersionLatestSortKey, VersionSortKey } from './version.ts';
 
 /** The composite primary key every row is addressed by. */
 export type EntityKey = {

@@ -1,5 +1,5 @@
 import { v4, v7 } from 'uuid';
-import type { UUIDv4, UUIDv7 } from './primitives.js';
+import type { UUIDv4, UUIDv7 } from './primitives.ts';
 
 /**
  * Server-minted entity identity: a time-sortable UUIDv7. Identity is always

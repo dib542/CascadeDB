@@ -12,10 +12,10 @@
  * branded so it can only be obtained from `createEntityStore`; a hand-rolled
  * store object does not type-check.
  */
-import type { DateString } from './primitives.js';
-import { decodeSparseFlags, encodeSparseFlags } from './sparseFlags.js';
-import type { EntityKey } from './types.js';
-import { VERSION_LATEST_SK, versionSortKey } from './version.js';
+import type { DateString } from './primitives.ts';
+import { decodeSparseFlags, encodeSparseFlags } from './sparseFlags.ts';
+import type { EntityKey } from './types.ts';
+import { VERSION_LATEST_SK, versionSortKey } from './version.ts';
 
 export type EntityQuery = {
   pk: string;

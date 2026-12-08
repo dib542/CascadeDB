@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSparseFlags, encodeSparseFlags, SPARSE_FLAG_TRUE_NUMBER } from './sparseFlags.js';
+import { decodeSparseFlags, encodeSparseFlags, SPARSE_FLAG_TRUE_NUMBER } from './sparseFlags.ts';
 
 describe('sparse-flag boundary', () => {
   it('encodes every is_* flag to the stored number and leaves others alone', () => {

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createInMemoryEntityStore, createInMemoryStoreDriver } from './inMemoryStore.js';
+import { createInMemoryEntityStore, createInMemoryStoreDriver } from './inMemoryStore.ts';
 import {
   ConditionalPutFailedError,
   createEntityStore,
   ParentMissingError,
   versionedPutSpecs,
-} from './store.js';
-import { nowDateString } from './primitives.js';
-import { VERSION_LATEST_SK, versionSortKey } from './version.js';
+} from './store.ts';
+import { nowDateString } from './primitives.ts';
+import { VERSION_LATEST_SK, versionSortKey } from './version.ts';
 
 const T1 = nowDateString(new Date('2026-01-01T00:00:00.000Z'));
 const T2 = nowDateString(new Date('2026-01-02T00:00:00.000Z'));

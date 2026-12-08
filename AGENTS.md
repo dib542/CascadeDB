@@ -15,6 +15,14 @@ Run from the repo root. CI runs the same sequence.
 
 Fix with `npm run format` and `npm run lint:fix`. Node `>=24 <25`, npm `>=11 <12`.
 
+## Enforcement
+
+Some conventions are machine-checked by a gate above (and so in CI). The checks live in `scripts/`.
+
+| Rule | Enforced by |
+| --- | --- |
+| Relative imports name the file on disk — no `.js` specifier that resolves to a `.ts` sibling (Node 24 strips types; it does not rewrite extensions) | `npm run lint` → `scripts/check-ts-imports.ts` over tracked source, tests, and scripts |
+
 ## Commits
 
 Conventional commits only: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
