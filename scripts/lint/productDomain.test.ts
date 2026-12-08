@@ -2,9 +2,9 @@
 // so its own sample strings do not trip the check it exercises. Each flagged
 // case fails on the old case-sensitive, unbounded regex.
 import { describe, expect, it } from 'vitest';
-import { collectProductDomainFailures } from './checkProductDomain.mjs';
+import { collectProductDomainFailures } from './checkProductDomain.ts';
 
-const flags = (text) => collectProductDomainFailures({ prBody: text }).length > 0;
+const flags = (text: string): boolean => collectProductDomainFailures({ prBody: text }).length > 0;
 
 describe('product-domain variants', () => {
   it('flags product names case-insensitively and across separator variants', () => {

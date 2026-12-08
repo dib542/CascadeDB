@@ -2,9 +2,9 @@
 // same command runs locally and in the CI "Format, lint, typecheck, test" job.
 // It always scans tracked files; in CI it also scans the PR title and body
 // (PR_TITLE / PR_BODY from the GitHub event payload).
-import { PRODUCT_DOMAIN, UNPADDED_VERSION, reportFailures } from './denyWords.mjs';
-import { collectProductDomainFailures } from './checkProductDomain.mjs';
-import { collectUnpaddedVersionFailures } from './checkUnpaddedVersion.mjs';
+import { PRODUCT_DOMAIN, UNPADDED_VERSION, reportFailures } from './denyWords.ts';
+import { collectProductDomainFailures } from './checkProductDomain.ts';
+import { collectUnpaddedVersionFailures } from './checkUnpaddedVersion.ts';
 
 const prTitle = process.env.PR_TITLE;
 const prBody = process.env.PR_BODY;

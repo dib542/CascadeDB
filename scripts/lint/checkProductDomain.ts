@@ -8,10 +8,16 @@ import {
   reportFailures,
   stripProductDomainAllowlist,
   trackedTextFiles,
-} from './denyWords.mjs';
+  type ContentCheckOptions,
+  type Failure,
+} from './denyWords.ts';
 
-export function collectProductDomainFailures({ paths, prTitle, prBody } = {}) {
-  const failures = [];
+export function collectProductDomainFailures({
+  paths,
+  prTitle,
+  prBody,
+}: ContentCheckOptions = {}): Failure[] {
+  const failures: Failure[] = [];
   const files = paths && paths.length > 0 ? paths : trackedTextFiles();
   for (const file of files) {
     const content = stripProductDomainAllowlist(readText(file));
@@ -33,7 +39,7 @@ export function collectProductDomainFailures({ paths, prTitle, prBody } = {}) {
   return failures;
 }
 
-function main() {
+function main(): void {
   const paths = process.argv.slice(2);
   const failures = collectProductDomainFailures({
     paths,
@@ -41,7 +47,7 @@ function main() {
     prBody: process.env.PR_BODY,
   });
   if (reportFailures(PRODUCT_DOMAIN, failures)) process.exit(1);
-  console.log('✓ product-domain: no leaks');
+  console.log('\u2713 product-domain: no leaks');
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

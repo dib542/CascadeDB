@@ -22,11 +22,4 @@ export default tseslint.config(
       ],
     },
   },
-  {
-    // The lint scripts are Node ESM modules, not library source.
-    files: ['scripts/**/*.mjs'],
-    languageOptions: {
-      globals: { process: 'readonly', console: 'readonly' },
-    },
-  },
 );

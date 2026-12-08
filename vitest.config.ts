@@ -6,7 +6,6 @@ export default defineConfig({
     include: [
       'packages/*/src/**/*.test.ts',
       'packages/*/test/**/*.test.ts',
-      'scripts/**/*.test.mjs',
       'scripts/**/*.test.ts',
     ],
   },

@@ -1,9 +1,10 @@
 // Unpadded-version variants. Lives under the skipped tooling path, and the
-// check only scans .md/.ts, so this .mjs file's sample strings are not scanned.
+// check only scans .md/.ts, so this file's sample strings are not scanned.
 import { describe, expect, it } from 'vitest';
-import { collectUnpaddedVersionFailures } from './checkUnpaddedVersion.mjs';
+import { collectUnpaddedVersionFailures } from './checkUnpaddedVersion.ts';
 
-const flags = (text) => collectUnpaddedVersionFailures({ prBody: text }).length > 0;
+const flags = (text: string): boolean =>
+  collectUnpaddedVersionFailures({ prBody: text }).length > 0;
 
 describe('unpadded-version variants', () => {
   it('flags every non-{padded} placeholder, casing, spacing and digit form', () => {
