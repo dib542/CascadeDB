@@ -1,15 +1,15 @@
-// Keep one language under scripts/ and packages/: TypeScript. Node 24 runs it
-// by stripping types, so every script here runs with plain `node` and no tsx.
-// A hand-written .mjs / .js / .cjs source would need a separate runtime story,
-// so flag any that appears. Root config files (e.g. eslint.config.mjs) live
-// outside these trees and are not covered.
+// Keep one language under scripts/, src/, and tests/: TypeScript. Node 24 runs
+// it by stripping types, so every script here runs with plain `node` and no
+// tsx. A hand-written .mjs / .js / .cjs source would need a separate runtime
+// story, so flag any that appears. Root config files (e.g. eslint.config.mjs)
+// live outside these trees and are not covered.
 //
 // This is a file-extension rule; the import-specifier rule is check-ts-imports.
 import { execSync } from 'node:child_process';
 
 export const TS_ONLY_ERROR = 'write TypeScript; Node 24 strips types';
 
-const ROOTS = ['scripts/', 'packages/'];
+const ROOTS = ['scripts/', 'src/', 'tests/'];
 const BANNED_EXTENSIONS = ['.mjs', '.cjs', '.js'];
 
 export function nonTypeScriptSources(): string[] {
