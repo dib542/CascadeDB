@@ -17,7 +17,7 @@ Fix with `npm run format` and `npm run lint:fix`. Node `>=24 <25`, npm `>=11 <12
 
 ## Enforcement
 
-Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The checks live in `scripts/`; the deny-word lists live in one source file, `scripts/lint/denyWords.mjs`.
+Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The checks live in `scripts/`; the deny-word lists live in one source file, `scripts/lint/denyWords.ts`.
 
 | Rule | Enforced by |
 | --- | --- |
