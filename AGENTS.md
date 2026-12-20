@@ -1,7 +1,5 @@
 # Agent notes
 
-Product data lives in AWS first. A consumer's local `.data` is a cache of that. GitHub holds code, not catalogues, JSON dumps, or GLBs. Apps fetch from that store when they run. They do not commit the dump. Scripts are TypeScript. If you do not know which of those a new thing belongs in, ask before anyone builds it.
-
 ## Gates
 
 Run from the repo root. CI runs the same sequence.
@@ -17,7 +15,7 @@ Fix with `npm run format` and `npm run lint:fix`. Node `>=24 <25`, npm `>=11 <12
 
 ## Enforcement
 
-Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The checks live in `scripts/`; the deny-word lists live in one source file, `scripts/lint/denyWords.mjs`.
+Each review rule below has a check that runs in the gates above (and so in the CI "Format, lint, typecheck, test" job). The checks live in `scripts/`; the deny-word lists live in one source file, `scripts/lint/denyWords.ts`.
 
 | Rule | Enforced by |
 | --- | --- |
@@ -52,12 +50,4 @@ Squash-merge only. The PR title (≤70 characters) becomes the squash subject �
 - Many-to-many is a join entity, never an id array: two foreign keys, a parent-owned PK, optional reverse `pk_reverse` / `sk_reverse`. A join links entity VERSIONS, not bare ids: exactly one join row per versioned pair, its key naming each side's padded version, with the nature of the join in `data` and never as a key suffix. A new version of either side gets its own join rows, and a reader takes only the joins of the version it reads. Joins are descendants (no `is_type_<parent>_child`), so they stay out of the child-list index. 1:N is a named FK on the many-side row (e.g. `entity_id` on a fact); optional 0:1 is a nullable FK, not a join.
 - `EntityType` is a generic string parameter. Consumers own their unions; this repo defines none.
 - Product domain stays in the consumer. This repo defines no product entities or integrations.
-- NodeNext + subpath exports (`./*.js` → `./src/*.ts`). No root barrels, no `export *`, no `import * as`, no barrel re-exports.
-
-## Consumers
-
-<!-- cascade-allow-start: product-domain — names the one example consumer that persists through this store -->
-
-Sortaria is a product that persists through this store. Its adapter and its entity types live in Sortaria, not here: `@cascade/core` stays generic, and Sortaria owns its own types and maps them onto the store contracts above. Sortaria's local `.data` is a cache of the AWS store described at the top of this file, not a second source of truth.
-
-<!-- cascade-allow-end: product-domain -->
+- NodeNext + subpath exports (`./*.js` → `./src/*.ts` for types, `./src/*.js` at runtime emitted via `prepare` / `scripts/emitRuntime.ts`). No root barrels, no `export *`, no `import * as`, no barrel re-exports.
