@@ -78,9 +78,19 @@ Because versions are append-only, a new version of either side gets its **own** 
 
 Keying a join on bare, unversioned ids collapses this: a later version's link lands in an earlier version's slot, and a reader that rebuilds relations from every link ever written mixes versions that were never true together. The padded version in each key is what keeps a version's relations its own. `@cascade/core` ships only the generic segment builders (`labeledSegment`, `cascadingPartitionKey`); the consumer's join key builder is where the side versions are required.
 
+## Install
+
+Node `>=24 <25`. Install from GitHub at a tag or commit:
+
+```bash
+npm install github:dib542/CascadeDB#<tag-or-sha>
+```
+
+The package ships TypeScript source. Node 24 strips types at runtime and does not rewrite specifiers, so a consumer must run on Node 24 and import by subpath (`@cascade/core/store.js`). Node will not strip types under `node_modules`, so a git or tarball install also materializes `.js` companions from that source at pack time.
+
 ## Package
 
-`@cascade/core` is imported by subpath. There is no root barrel; the package `exports` map is `./*.js` → `./src/*.ts`, so every module is reached by its own path.
+`@cascade/core` is imported by subpath. There is no root barrel; the package `exports` map is `./*.js` → `./src/*.ts` for types and `./src/*.js` at runtime, so every module is reached by its own path.
 
 ```ts
 import { datableFirstWrite } from '@cascade/core/baseFields.js';
