@@ -1,6 +1,7 @@
 {
   "name": "@cascade/core",
   "version": "0.0.1",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "packageManager": "npm@11.9.0",
@@ -15,6 +16,7 @@
     }
   },
   "files": [
+    "LICENSE",
     "src/**/*.ts",
     "src/**/*.js",
     "!src/**/*.test.ts"
