@@ -86,7 +86,7 @@ Node `>=24 <25`. Install from GitHub at a tag or commit:
 npm install github:dib542/CascadeDB#<tag-or-sha>
 ```
 
-The package ships TypeScript source. Node 24 strips types at runtime and does not rewrite specifiers, so a consumer must run on Node 24 and import by subpath (`@cascade/core/store.js`). Node will not strip types under `node_modules`, so a git or tarball install also materializes `.js` companions from that source at pack time.
+The package ships TypeScript source. Node 24 strips types at runtime and does not rewrite specifiers, so a consumer must run on Node 24 and import by subpath (`@cascade/core/store.js`). Node will not strip types under `node_modules`, so a git or tarball install also materializes `.js` companions from that source at pack time. TypeScript consumers typechecking against the shipped `src/*.ts` files need `allowImportingTsExtensions` in their `tsconfig.json` (with `noEmit`, or `rewriteRelativeImportExtensions` if emitting).
 
 ## Package
 
