@@ -111,3 +111,7 @@ npm run lint
 npm run typecheck
 npm run test
 ```
+
+## License
+
+Released under the MIT License. See [LICENSE](LICENSE).
