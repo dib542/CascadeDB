@@ -27,7 +27,7 @@ Each review rule below has a check that runs in the gates above (and so in the C
 | No unconditioned versioned write through raw `put` | `npm run typecheck` → `put` rejects a version-key sk and points at `versionedPutSpecs`; plus a `createEntityStore` runtime guard (`npm run test`) that rejects a raw version-key write in `put` / `transactWrite` |
 | Join keys name each side's padded version; the role lives in data | `npm run typecheck` → `JoinSortKey` / `JoinPartitionKey` |
 | Relative imports name the file on disk — no `.js` specifier that resolves to a `.ts` sibling (Node 24 strips types; it does not rewrite extensions) | `npm run lint` → `scripts/check-ts-imports.ts` over tracked source, tests, and scripts |
-| Source under `scripts/` and `packages/` is TypeScript — no `.mjs` / `.js` / `.cjs` | `npm run lint` → `scripts/check-ts-sources.ts` |
+| Source under `scripts/`, `src/`, and `tests/` is TypeScript — no `.mjs` / `.js` / `.cjs` | `npm run lint` → `scripts/check-ts-sources.ts` |
 
 ## Commits
 

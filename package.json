@@ -1,5 +1,5 @@
 {
-  "name": "cascadedb",
+  "name": "@cascade/core",
   "version": "0.0.1",
   "private": true,
   "type": "module",
@@ -8,17 +8,29 @@
     "node": ">=24 <25",
     "npm": ">=11 <12"
   },
-  "workspaces": [
-    "packages/*"
+  "exports": {
+    "./*.js": {
+      "types": "./src/*.ts",
+      "default": "./src/*.js"
+    }
+  },
+  "files": [
+    "src/**/*.ts",
+    "src/**/*.js",
+    "!src/**/*.test.ts"
   ],
   "scripts": {
-    "prepare": "husky",
+    "prepare": "node --no-warnings --input-type=module -e \"try { await import('./scripts/prepare.ts') } catch (e) { if (e?.code !== 'ERR_MODULE_NOT_FOUND') throw e; }\"",
+    "prepack": "node --no-warnings scripts/emitRuntime.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . && node scripts/lint/run.ts && node scripts/check-ts-imports.ts && node scripts/check-ts-sources.ts",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "uuid": "^11.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.34.0",
